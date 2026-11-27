@@ -1,0 +1,1794 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Daybook">
+<title>Daybook</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}img{max-width:100%}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500..800&display=swap">
+<style>
+/* Layout: phone = one scrolling column above a fixed bottom tab bar; Mac = fixed left sidebar beside a centred column (the calendar widens to month + day side by side). */
+:root {
+  color-scheme: dark;
+  /* Color: OLED black ground, cool-biased greys, white as the action colour */
+  --bg: #000000;
+  --panel: #08080a;
+  --surface: #111114;
+  --surface-2: #18181d;
+  --surface-3: #24242a;
+  --line: #1c1c21;
+  --line-2: #2c2c33;
+  --ink: #f4f4f6;
+  --ink-2: #a3a3ad;
+  --ink-3: #6e6e78;
+  --ink-4: #3f3f47;
+  --on-ink: #000000;
+  --bar: rgba(0, 0, 0, 0.84);
+  --scrim: rgba(0, 0, 0, 0.62);
+  --danger: #ff6b66;
+  --good: #0ca30c;
+  --warn: #fab219;
+  /* Event colours: a neutral plus three hues that stay apart in any pairing, colour-blind vision included */
+  --ev-grey: #a3a3ad;
+  --ev-blue: #3987e5;
+  --ev-yellow: #c98500;
+  --ev-magenta: #d55181;
+  /* Mood scale, diverging: violet (awful) to grey (okay) to amber (great); every step clears 3:1 on black */
+  --mood-1: #baa2ff;
+  --mood-2: #857ac4;
+  --mood-3: #636365;
+  --mood-4: #bf8532;
+  --mood-5: #ffbd34;
+  /* Type: Manrope for titles and big numbers, the system face (SF on Apple devices) for everything else */
+  --font-display: "Manrope", -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --fs-xs: 0.6875rem;
+  --fs-sm: 0.8125rem;
+  --fs-md: 0.9375rem;
+  --fs-base: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.375rem;
+  --fs-2xl: 2rem;
+  --fs-3xl: 2.75rem;
+  /* Shape and motion */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --tabbar-h: 58px;
+  --sidebar-w: 232px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+html.modal-open, html.modal-open body { overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; touch-action: manipulation; text-align: inherit; }
+button:disabled { cursor: default; }
+input, textarea, select { font: inherit; color: inherit; margin: 0; }
+h1, h2, h3, p, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+svg { display: block; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-sm); }
+.sr-only { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Frame ---------- */
+.main {
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 14px calc(var(--tabbar-h) + 32px);
+}
+.main-inner { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+.main-inner.wide { max-width: 1080px; }
+.view { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.view:not([hidden]) { animation: view-in .24s var(--ease); }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } }
+
+.sidebar { display: none; }
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: var(--bar);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+  border-top: 1px solid var(--line);
+}
+.tab {
+  height: var(--tabbar-h);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  color: var(--ink-3); font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
+  transition: color .15s;
+}
+.tab svg { width: 25px; height: 25px; }
+.tab[aria-current="page"] { color: var(--ink); }
+.drag-strip { display: none; }
+
+@media (min-width: 900px) {
+  .tabbar { display: none; }
+  .sidebar {
+    display: flex; flex-direction: column;
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 10;
+    width: var(--sidebar-w);
+    padding: 26px 14px 20px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+  }
+  .main {
+    margin-left: var(--sidebar-w);
+    padding-left: max(40px, env(safe-area-inset-left, 0px));
+    padding-right: max(40px, env(safe-area-inset-right, 0px));
+    padding-block: 34px 64px;
+  }
+}
+/* Installed Mac app window: room for the traffic lights, and a strip to drag the window by */
+html.in-app .drag-strip { display: block; position: fixed; top: 0; left: 0; right: 0; height: 36px; z-index: 30; -webkit-app-region: drag; app-region: drag; }
+html.in-app .sidebar { padding-top: 54px; }
+html.in-app .main { padding-top: 44px; }
+
+.brand { display: flex; align-items: center; gap: 10px; padding: 2px 10px 24px; font-family: var(--font-display); font-weight: 800; font-size: 1.1875rem; letter-spacing: -0.02em; }
+.brand-mark { width: 28px; height: 28px; border-radius: 8px; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; font-size: 0.8125rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.side-nav { display: flex; flex-direction: column; gap: 2px; }
+.side-link { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: 10px; color: var(--ink-2); font-weight: 600; font-size: var(--fs-md); transition: background .15s, color .15s; }
+.side-link svg { width: 21px; height: 21px; flex: none; }
+.side-link:hover { background: var(--surface); color: var(--ink); }
+.side-link[aria-current="page"] { background: var(--surface-2); color: var(--ink); }
+.side-count { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; padding: 0 10px; }
+.install-btn { height: 36px; border-radius: 10px; border: 1px solid var(--line-2); color: var(--ink); font-size: var(--fs-sm); font-weight: 650; text-align: center; }
+.install-btn:hover { background: var(--surface); }
+.sync { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-3); }
+.sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-4); flex: none; }
+.sync[data-state="synced"] .sync-dot { background: var(--good); }
+.sync[data-state="saving"] .sync-dot { background: var(--warn); animation: pulse 1s ease-in-out infinite; }
+.sync[data-state="offline"] .sync-dot, .sync[data-state="error"] .sync-dot { background: var(--danger); }
+@keyframes pulse { 50% { opacity: .35; } }
+
+/* ---------- Shared pieces ---------- */
+.view-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-top: 6px; }
+.view-title { font-family: var(--font-display); font-weight: 750; font-size: var(--fs-2xl); letter-spacing: -0.03em; line-height: 1.1; text-wrap: balance; }
+.view-sub { margin-top: 4px; color: var(--ink-2); font-size: var(--fs-md); }
+.add-btn { width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; transition: transform .15s var(--ease); }
+.add-btn svg { width: 20px; height: 20px; }
+.add-btn:active { transform: scale(.92); }
+.section-title { font-family: var(--font-display); font-weight: 700; font-size: 1.0625rem; letter-spacing: -0.01em; }
+.label { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.rows > li + li { border-top: 1px solid var(--line); }
+.empty { color: var(--ink-3); font-size: var(--fs-md); padding: 10px 0 4px; }
+.ghost-btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink); font-size: var(--fs-sm); font-weight: 650; flex: none; transition: background .15s; }
+.ghost-btn svg { width: 15px; height: 15px; }
+.ghost-btn:hover { background: var(--surface); }
+.icon-btn { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--ink-2); transition: background .15s, color .15s; }
+.icon-btn svg { width: 18px; height: 18px; }
+.icon-btn:hover { background: var(--surface-2); color: var(--ink); }
+.pill-btn { height: 32px; padding: 0 14px; border-radius: 999px; background: var(--surface-2); color: var(--ink); font-size: var(--fs-sm); font-weight: 650; flex: none; }
+.pill-btn:hover { background: var(--surface-3); }
+.btn { height: 42px; padding: 0 18px; border-radius: 999px; font-weight: 700; font-size: var(--fs-md); flex: none; }
+.btn.primary { background: var(--ink); color: var(--on-ink); }
+.btn.quiet { color: var(--ink-2); }
+.btn.quiet:hover { color: var(--ink); }
+.btn.small { height: 46px; padding: 0 16px; background: var(--surface-3); color: var(--ink); border-radius: var(--r-md); }
+.btn-row { display: flex; justify-content: flex-end; gap: 8px; }
+.ex-badge { display: inline-block; margin-left: 8px; padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 5px; font-size: 0.625rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); vertical-align: 2px; line-height: 1.5; }
+.late { color: var(--danger); }
+.good { color: var(--good); }
+
+.notices { display: flex; flex-direction: column; gap: 8px; }
+.notice { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--line); font-size: var(--fs-sm); color: var(--ink-2); }
+.notice p { flex: 1; min-width: 0; }
+
+/* Round check (tasks and goal steps): a 22px ring inside a 44px tap target */
+.check { flex: none; width: 44px; height: 48px; margin-left: -11px; display: grid; place-items: center; }
+.ring { width: 22px; height: 22px; border-radius: 50%; border: 1.75px solid var(--ink-3); display: grid; place-items: center; transition: background .16s, border-color .16s, transform .16s var(--ease); }
+.ring svg { width: 13px; height: 13px; color: var(--on-ink); opacity: 0; transform: scale(.6); transition: opacity .16s, transform .2s var(--ease); }
+.check:hover .ring { border-color: var(--ink-2); }
+.check[aria-checked="true"] .ring { background: var(--ink); border-color: var(--ink); }
+.check[aria-checked="true"] .ring svg { opacity: 1; transform: none; }
+.check:active .ring { transform: scale(.86); }
+
+/* ---------- Calendar ---------- */
+.month-bar { display: flex; align-items: center; gap: 6px; }
+.month-label { margin-right: auto; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xl); letter-spacing: -0.02em; }
+.month-label span { color: var(--ink-3); font-weight: 600; }
+.cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-weekdays { margin-top: 16px; padding-bottom: 6px; }
+.cal-weekdays span { text-align: center; font-size: 0.625rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+.cal-grid { row-gap: 2px; touch-action: pan-y; }
+.cal-grid.anim-next { animation: slide-next .28s var(--ease); }
+.cal-grid.anim-prev { animation: slide-prev .28s var(--ease); }
+@keyframes slide-next { from { opacity: 0; transform: translateX(22px); } }
+@keyframes slide-prev { from { opacity: 0; transform: translateX(-22px); } }
+.cal-cell { height: 52px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 4px; border-radius: var(--r-md); }
+.cal-num { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 1.0625rem; font-weight: 550; font-variant-numeric: tabular-nums; transition: background .15s, color .15s; }
+.cal-cell:hover .cal-num { background: var(--surface-2); }
+.cal-cell.out .cal-num { color: var(--ink-4); }
+.cal-cell.today .cal-num { box-shadow: inset 0 0 0 1.5px var(--ink); font-weight: 750; }
+.cal-cell.sel .cal-num { background: var(--ink); color: var(--on-ink); font-weight: 750; box-shadow: none; }
+.cal-dots { display: flex; gap: 3px; height: 5px; }
+.cal-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--c); }
+.cal-day { min-width: 0; }
+.day-head { display: flex; align-items: center; gap: 14px; padding: 18px 0 8px; border-top: 1px solid var(--line); }
+.day-big { font-family: var(--font-display); font-weight: 800; font-size: var(--fs-3xl); line-height: 1; letter-spacing: -0.045em; min-width: 1.25em; font-variant-numeric: tabular-nums; }
+.day-meta { display: flex; flex-direction: column; margin-right: auto; min-width: 0; }
+.day-wd { font-weight: 650; }
+.day-my { color: var(--ink-3); font-size: var(--fs-sm); }
+.day-section { margin-top: 18px; margin-bottom: 2px; }
+.ev-row { width: 100%; display: grid; grid-template-columns: 58px 8px minmax(0, 1fr) auto; align-items: start; column-gap: 12px; padding: 13px 0; text-align: left; }
+.ev-time { font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; line-height: 1.35; padding-top: 2px; }
+.ev-time small { display: block; color: var(--ink-3); font-size: inherit; }
+.ev-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 7px; background: var(--c); }
+.ev-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ev-title { font-weight: 600; overflow-wrap: anywhere; }
+.ev-note { color: var(--ink-3); font-size: var(--fs-sm); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ev-rep { color: var(--ink-3); padding-top: 3px; }
+.ev-rep svg { width: 15px; height: 15px; }
+@media (min-width: 900px) {
+  .cal-cell { height: 64px; padding-top: 6px; }
+  .cal-num { width: 38px; height: 38px; }
+}
+@media (min-width: 1180px) {
+  .cal-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+  .day-head { border-top: 0; padding-top: 2px; }
+}
+
+/* ---------- To-Do ---------- */
+.qa { display: flex; flex-direction: column; gap: 10px; }
+.quick-add { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 8px 0 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); transition: border-color .15s; }
+.quick-add:focus-within { border-color: var(--ink-4); }
+.qa-plus { color: var(--ink-3); flex: none; }
+.qa-plus svg { width: 20px; height: 20px; }
+.quick-add input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; font-size: 16px; }
+.quick-add input::placeholder { color: var(--ink-3); }
+.qa-submit { height: 36px; padding: 0 16px; border-radius: 999px; background: var(--ink); color: var(--on-ink); font-size: var(--fs-sm); font-weight: 750; flex: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { position: relative; height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); font-size: var(--fs-sm); font-weight: 650; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+.chip input[type="date"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.task-groups { display: flex; flex-direction: column; gap: 22px; }
+.group-head { display: flex; align-items: center; gap: 8px; padding-bottom: 2px; }
+.group-head .n { font-variant-numeric: tabular-nums; color: var(--ink-4); }
+.group-head.danger, .group-head.danger .n { color: var(--danger); }
+button.group-head { width: 100%; height: 34px; }
+button.group-head svg { width: 15px; height: 15px; margin-left: auto; color: var(--ink-3); transition: transform .2s var(--ease); }
+button.group-head[aria-expanded="true"] svg { transform: rotate(180deg); }
+.task { display: flex; align-items: flex-start; gap: 4px; }
+.task-main { flex: 1; min-width: 0; text-align: left; padding: 13px 0; display: flex; flex-direction: column; gap: 2px; }
+.task-title { overflow-wrap: anywhere; transition: color .2s; }
+.task.done .task-title { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+.task-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: var(--fs-sm); color: var(--ink-3); min-width: 0; }
+.task-meta .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.clear-row { padding-top: 10px; }
+.empty-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 22px 18px; border-radius: var(--r-lg); border: 1px dashed var(--line-2); }
+.empty-card .t { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); }
+.empty-card p { color: var(--ink-3); font-size: var(--fs-md); max-width: 46ch; }
+.empty-card .btn { margin-top: 10px; }
+
+/* ---------- Goals ---------- */
+.goal-list { display: flex; flex-direction: column; gap: 12px; }
+.goal { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.goal-open { display: block; width: 100%; text-align: left; padding: 16px 16px 14px; transition: background .15s; }
+.goal-open:hover { background: var(--surface-2); }
+.goal-top { display: flex; align-items: flex-start; gap: 10px; }
+.goal-title { flex: 1; min-width: 0; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.goal-top > svg { width: 18px; height: 18px; color: var(--ink-3); margin-top: 3px; flex: none; }
+.goal-meta { margin-top: 3px; font-size: var(--fs-sm); color: var(--ink-3); }
+.goal-meta svg { display: inline-block; width: 13px; height: 13px; vertical-align: -2px; margin-right: 2px; }
+.meter { margin-top: 14px; height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.meter > span { display: block; height: 100%; min-width: 0; border-radius: 999px; background: var(--ink); transition: width .45s var(--ease); }
+.goal.achieved .meter > span { background: var(--good); }
+.goal-stats { margin-top: 8px; display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.goal-next { display: flex; align-items: center; gap: 4px; padding: 0 16px; border-top: 1px solid var(--line); }
+.goal-next .check { margin-left: -11px; }
+.next-label { flex: none; margin-right: 6px; }
+.next-text { min-width: 0; font-size: var(--fs-md); overflow-wrap: anywhere; padding: 12px 0; }
+.achieved-sec { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+
+/* ---------- Emotions ---------- */
+.checkin { display: flex; flex-direction: column; gap: 16px; padding: 18px 16px 16px; border-radius: var(--r-xl); background: var(--surface); border: 1px solid var(--line); }
+.checkin-q { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); letter-spacing: -0.01em; }
+.faces { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+.face-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0 6px; border-radius: var(--r-md); color: var(--ink-3); font-size: var(--fs-xs); font-weight: 650; transition: color .15s; }
+.face-btn svg { width: 46px; height: 46px; transition: transform .22s var(--ease); }
+.face-btn:hover { color: var(--ink-2); }
+.face-btn[aria-pressed="true"] { background: var(--surface-3); color: var(--ink); }
+.face-btn[aria-pressed="true"] svg { transform: scale(1.08); }
+.face .face-bg { fill: none; }
+.face.is-filled { color: var(--mc); }
+.face.is-filled .face-bg { fill: var(--mc); fill-opacity: .18; }
+.checkin-more { display: flex; flex-direction: column; gap: 12px; }
+.checkin-more:not([hidden]) { animation: view-in .24s var(--ease); }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag { height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); font-size: var(--fs-sm); font-weight: 650; transition: background .15s, color .15s, border-color .15s; }
+.tag:hover { color: var(--ink); }
+.tag[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.week-sec { display: flex; flex-direction: column; gap: 10px; }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.wk-day { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0; border-radius: var(--r-md); color: var(--ink-3); }
+.wk-day:hover { background: var(--surface); }
+.wk-day svg { width: 34px; height: 34px; }
+.wk-empty { width: 34px; height: 34px; border-radius: 50%; border: 1.5px dashed var(--ink-4); }
+.wk-l { font-size: 0.625rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.wk-day.is-today .wk-l { color: var(--ink); }
+.week-readout { font-size: var(--fs-sm); color: var(--ink-2); min-height: 1.45em; }
+.week-readout strong { color: var(--ink); font-weight: 650; }
+.hist { display: flex; flex-direction: column; gap: 4px; }
+.hist .label { margin-top: 14px; }
+.mood-row { width: 100%; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 12px; align-items: start; padding: 12px 0; text-align: left; }
+.mood-row svg { width: 34px; height: 34px; }
+.mood-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mood-level { font-weight: 650; padding-top: 6px; }
+.mood-tags { font-size: var(--fs-sm); color: var(--ink-2); overflow-wrap: anywhere; }
+.mood-note { font-size: var(--fs-sm); color: var(--ink-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.mood-time { font-size: var(--fs-sm); color: var(--ink-3); font-variant-numeric: tabular-nums; padding-top: 7px; }
+.more-row { padding-top: 12px; }
+
+/* ---------- Sheet (add and edit) ---------- */
+dialog.sheet {
+  position: fixed; inset: auto 0 0 0; margin: 0 auto;
+  width: 100%; max-width: 560px;
+  max-height: calc(100% - env(safe-area-inset-top, 0px) - 12px);
+  padding: 0; border: 0; border-top: 1px solid var(--line-2);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: var(--surface); color: var(--ink);
+  overflow: hidden;
+}
+dialog.sheet[open] { display: flex; flex-direction: column; animation: sheet-in .32s var(--ease); }
+dialog.sheet.closing { animation: sheet-out .18s ease forwards; }
+dialog.sheet::backdrop { background: var(--scrim); }
+dialog.sheet[open]::backdrop { animation: fade-in .25s ease; }
+@keyframes sheet-in { from { transform: translateY(36px); opacity: 0; } }
+@keyframes sheet-out { to { transform: translateY(28px); opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+@media (min-width: 640px) {
+  dialog.sheet { inset: 0; margin: auto; height: fit-content; max-width: 460px; max-height: min(88vh, 780px); border: 1px solid var(--line-2); border-radius: var(--r-xl); }
+}
+.sheet-form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.sheet-head { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 56px; padding: 0 6px; border-bottom: 1px solid var(--line); }
+.sheet-title { font-size: var(--fs-base); font-weight: 700; text-align: center; }
+.sheet-head .left { justify-self: start; }
+.sheet-head .right { justify-self: end; }
+.text-btn { height: 40px; padding: 0 12px; border-radius: 10px; color: var(--ink-2); font-weight: 600; }
+.text-btn:hover { color: var(--ink); }
+.text-btn.strong { color: var(--ink); font-weight: 750; }
+.text-btn:disabled { color: var(--ink-4); }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: 16px 16px calc(22px + env(safe-area-inset-bottom, 0px)); }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label, .field > .label { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.input { width: 100%; min-width: 0; height: 46px; padding: 0 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); font-size: 16px; transition: border-color .15s; }
+.input:focus { border-color: var(--ink-3); }
+.input:focus-visible, .quick-add input:focus-visible, .step-text:focus-visible { outline: none; }
+.input::placeholder { color: var(--ink-3); }
+.input.title { height: 54px; font-size: 1.1875rem; font-weight: 650; }
+.input.area { height: auto; min-height: 84px; padding: 12px 14px; line-height: 1.45; resize: vertical; }
+input[type="date"].input, input[type="time"].input { text-align: left; -webkit-appearance: none; appearance: none; }
+input::-webkit-date-and-time-value { text-align: left; }
+select.input {
+  -webkit-appearance: none; appearance: none; padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a3ad' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 14px center; background-size: 16px;
+}
+.row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.date-row { display: flex; gap: 6px; align-items: center; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 50px; padding: 0 12px 0 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer; }
+.switch { -webkit-appearance: none; appearance: none; flex: none; width: 48px; height: 29px; margin: 0; border-radius: 999px; background: var(--surface-3); position: relative; cursor: pointer; transition: background .2s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 23px; height: 23px; border-radius: 50%; background: var(--ink-2); transition: transform .22s var(--ease), background .2s; }
+.switch:checked { background: var(--ink); }
+.switch:checked::after { transform: translateX(19px); background: var(--on-ink); }
+.swatches { display: flex; flex-wrap: wrap; gap: 12px; }
+.swatch { width: 34px; height: 34px; border-radius: 50%; background: var(--c); display: grid; place-items: center; }
+.swatch svg { width: 16px; height: 16px; color: var(--on-ink); opacity: 0; }
+.swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+.swatch[aria-checked="true"] svg { opacity: 1; }
+.danger-btn { height: 48px; border-radius: var(--r-md); background: var(--surface-2); color: var(--danger); font-weight: 650; text-align: center; margin-top: 4px; }
+.danger-btn:hover { background: var(--surface-3); }
+.sheet-hint { font-size: var(--fs-sm); color: var(--ink-3); }
+.faces.in-sheet { margin: 0 -6px; }
+.step-list { display: flex; flex-direction: column; }
+.step { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--line); }
+.step .check { margin-left: -8px; }
+.step-text { flex: 1; min-width: 0; height: 46px; background: none; border: 0; font-size: 16px; }
+.step-empty { color: var(--ink-3); font-size: var(--fs-md); padding: 4px 0 8px; }
+.step-add { display: flex; gap: 8px; margin-top: 8px; }
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed; left: 50%; z-index: 40;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 14px);
+  display: flex; align-items: center; gap: 6px;
+  max-width: calc(100% - 32px);
+  padding: 10px 8px 10px 18px; border-radius: 999px;
+  background: var(--ink); color: var(--on-ink);
+  font-size: var(--fs-md); font-weight: 650;
+  opacity: 0; transform: translate(-50%, 16px); pointer-events: none;
+  transition: opacity .2s, transform .28s var(--ease);
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.toast-msg { padding-right: 10px; }
+.toast-act { height: 30px; padding: 0 12px; border-radius: 999px; font-weight: 800; color: var(--on-ink); text-decoration: underline; text-underline-offset: 3px; flex: none; }
+@media (min-width: 900px) { .toast { bottom: 28px; left: calc(50% + var(--sidebar-w) / 2); } }
+
+/* ---------- Login ---------- */
+.auth { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: grid; place-items: center; overflow-y: auto; padding: max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+.auth-card { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 14px; }
+.auth-brand { padding: 0 0 14px; }
+.auth-title { font-family: var(--font-display); font-weight: 750; font-size: var(--fs-2xl); letter-spacing: -0.03em; }
+.auth-sub { color: var(--ink-2); font-size: var(--fs-md); margin-top: -6px; }
+.auth-err { color: var(--danger); font-size: var(--fs-sm); }
+.auth-ok { color: var(--ink-2); font-size: var(--fs-sm); }
+.auth-go { width: 100%; height: 50px; margin-top: 4px; text-align: center; }
+.auth-go:disabled { opacity: .5; }
+.auth-card .text-btn { align-self: center; }
+.acct { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding-top: 28px; color: var(--ink-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<div class="drag-strip" aria-hidden="true"></div>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark" id="brandDate" aria-hidden="true"></span>Daybook</div>
+    <nav class="side-nav" aria-label="Sections">
+      <button type="button" class="side-link" data-nav="calendar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="16" rx="3.5"/><path d="M3.5 9.5h17M8.5 2.75v3.5M15.5 2.75v3.5"/></svg>
+        <span>Calendar</span>
+      </button>
+      <button type="button" class="side-link" data-nav="todo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.75"/><path d="M8.4 12.3l2.5 2.5 4.9-5.2"/></svg>
+        <span>To-Do</span><span class="side-count" data-count="todo"></span>
+      </button>
+      <button type="button" class="side-link" data-nav="goals">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.75"/><circle cx="12" cy="12" r="4.9"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/></svg>
+        <span>Goals</span>
+      </button>
+      <button type="button" class="side-link" data-nav="emotions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.75"/><path d="M8.5 14.2c.9 1.35 2.1 2.05 3.5 2.05s2.6-.7 3.5-2.05"/><path d="M9.25 9.9h.01M14.75 9.9h.01" stroke-width="2.6"/></svg>
+        <span>Emotions</span>
+      </button>
+    </nav>
+    <div class="side-foot">
+      <button type="button" class="install-btn" id="installBtn" hidden>Install on this Mac</button>
+      <div class="sync" id="syncSide" data-state="connecting"><span class="sync-dot"></span><span class="sync-text">Connecting…</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="main-inner" id="mainInner">
+      <div class="notices" id="notices" hidden></div>
+
+      <section class="view" data-view="calendar" id="view-calendar" aria-labelledby="calH">
+        <header class="view-head">
+          <div><h1 class="view-title" id="calH">Calendar</h1><p class="view-sub" id="calSub"></p></div>
+          <button type="button" class="add-btn" id="calAdd" aria-label="Add event"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        </header>
+        <div class="cal-layout">
+          <div class="cal-month">
+            <div class="month-bar">
+              <h2 class="month-label" id="calMonthLabel"></h2>
+              <button type="button" class="pill-btn" id="calToday">Today</button>
+              <button type="button" class="icon-btn" id="calPrev" aria-label="Previous month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+              <button type="button" class="icon-btn" id="calNext" aria-label="Next month"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+            </div>
+            <div class="cal-weekdays" id="calWeekdays" aria-hidden="true"></div>
+            <div class="cal-grid" id="calGrid"></div>
+          </div>
+          <div class="cal-day" id="calDay" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section class="view" data-view="todo" id="view-todo" aria-labelledby="todoH" hidden>
+        <header class="view-head">
+          <div><h1 class="view-title" id="todoH">To-Do</h1><p class="view-sub" id="todoSub"></p></div>
+        </header>
+        <div class="qa" id="qa">
+          <form class="quick-add" id="taskForm" autocomplete="off">
+            <span class="qa-plus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            <label class="sr-only" for="taskInput">New task</label>
+            <input id="taskInput" name="task" placeholder="Add a task" maxlength="300" enterkeyhint="done" autocomplete="off">
+            <button type="submit" class="qa-submit" id="taskSubmit" hidden>Add</button>
+          </form>
+          <div class="chips" id="taskChips" role="group" aria-label="Due date" hidden>
+            <button type="button" class="chip" data-due="none" aria-pressed="true">No date</button>
+            <button type="button" class="chip" data-due="today" aria-pressed="false">Today</button>
+            <button type="button" class="chip" data-due="tomorrow" aria-pressed="false">Tomorrow</button>
+            <span class="chip" id="chipDate" aria-pressed="false"><span id="chipDateLabel">Pick date</span><input type="date" id="taskDate" aria-label="Pick a due date"></span>
+          </div>
+        </div>
+        <div class="task-groups" id="taskList"></div>
+      </section>
+
+      <section class="view" data-view="goals" id="view-goals" aria-labelledby="goalsH" hidden>
+        <header class="view-head">
+          <div><h1 class="view-title" id="goalsH">Goals</h1><p class="view-sub" id="goalsSub"></p></div>
+          <button type="button" class="add-btn" id="goalAdd" aria-label="Add goal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        </header>
+        <div class="goal-list" id="goalList"></div>
+      </section>
+
+      <section class="view" data-view="emotions" id="view-emotions" aria-labelledby="emoH" hidden>
+        <header class="view-head">
+          <div><h1 class="view-title" id="emoH">Emotions</h1><p class="view-sub" id="emoSub"></p></div>
+        </header>
+        <div class="checkin">
+          <h2 class="checkin-q" id="checkinQ">How are you feeling?</h2>
+          <div class="faces" id="faces" role="group" aria-labelledby="checkinQ"></div>
+          <div class="checkin-more" id="checkinMore" hidden>
+            <div class="label" id="tagsLabel">Which words fit?</div>
+            <div class="tags" id="tagPicker" role="group" aria-labelledby="tagsLabel"></div>
+            <label class="sr-only" for="moodNote">Note</label>
+            <textarea class="input area" id="moodNote" rows="3" maxlength="4000" placeholder="Add a note (optional)"></textarea>
+            <div class="btn-row">
+              <button type="button" class="btn quiet" id="checkinCancel">Cancel</button>
+              <button type="button" class="btn primary" id="checkinSave">Save check-in</button>
+            </div>
+          </div>
+        </div>
+        <section class="week-sec" aria-labelledby="weekH">
+          <h2 class="section-title" id="weekH">Last 7 days</h2>
+          <div class="week" id="weekStrip"></div>
+          <p class="week-readout" id="weekReadout" aria-live="polite"></p>
+        </section>
+        <section class="hist" aria-labelledby="histH">
+          <h2 class="section-title" id="histH">Check-ins</h2>
+          <div id="moodList"></div>
+        </section>
+      </section>
+      <p class="acct" id="acct" hidden></p>
+    </div>
+  </main>
+
+  <nav class="tabbar" aria-label="Sections">
+    <button type="button" class="tab" data-nav="calendar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="16" rx="3.5"/><path d="M3.5 9.5h17M8.5 2.75v3.5M15.5 2.75v3.5"/><text class="cal-icon-date" x="12" y="17.9" text-anchor="middle" font-size="7.4" font-weight="700" fill="currentColor" stroke="none" font-family="-apple-system, BlinkMacSystemFont, system-ui, sans-serif"></text></svg>
+      <span>Calendar</span>
+    </button>
+    <button type="button" class="tab" data-nav="todo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.75"/><path d="M8.4 12.3l2.5 2.5 4.9-5.2"/></svg>
+      <span>To-Do</span>
+    </button>
+    <button type="button" class="tab" data-nav="goals">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.75"/><circle cx="12" cy="12" r="4.9"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/></svg>
+      <span>Goals</span>
+    </button>
+    <button type="button" class="tab" data-nav="emotions">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.75"/><path d="M8.5 14.2c.9 1.35 2.1 2.05 3.5 2.05s2.6-.7 3.5-2.05"/><path d="M9.25 9.9h.01M14.75 9.9h.01" stroke-width="2.6"/></svg>
+      <span>Emotions</span>
+    </button>
+  </nav>
+</div>
+
+<div class="auth" id="auth" hidden>
+  <form class="auth-card" id="authForm" novalidate>
+    <div class="brand auth-brand"><span class="brand-mark" id="authDate" aria-hidden="true"></span>Daybook</div>
+    <h1 class="auth-title" id="authTitle">Log in</h1>
+    <p class="auth-sub">Your calendar, to-dos, goals and moods, synced on all your devices.</p>
+    <div class="field"><label for="authEmail">Email</label><input class="input" type="email" id="authEmail" autocomplete="email" autocapitalize="off" spellcheck="false"></div>
+    <div class="field"><label for="authPass">Password</label><input class="input" type="password" id="authPass" autocomplete="current-password"></div>
+    <p class="auth-err" id="authErr" role="alert" hidden></p>
+    <button class="btn primary auth-go" type="submit" id="authGo">Log in</button>
+    <button class="text-btn" type="button" id="authSwitch">New here? Create an account</button>
+    <button class="text-btn" type="button" id="authReset">Forgot password?</button>
+  </form>
+</div>
+
+<dialog class="sheet" id="sheet" aria-labelledby="sheetTitle"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- helpers ---------- */
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ESC[c]);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const num = (v) => (typeof v === 'number' && isFinite(v) ? v : 0);
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const svg = (p, w = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  const ICON = {
+    plus: svg('<path d="M12 5v14M5 12h14"/>', 2.2),
+    check: svg('<path d="M5 12.5l4.2 4.2L19 7"/>', 2.8),
+    chevR: svg('<path d="M9 5l7 7-7 7"/>', 2),
+    chevD: svg('<path d="M6 9l6 6 6-6"/>', 2),
+    x: svg('<path d="M6 6l12 12M18 6L6 18"/>', 2),
+    repeat: svg('<path d="M17 2.5l3 3-3 3"/><path d="M4 11.5v-1a5 5 0 0 1 5-5h11"/><path d="M7 21.5l-3-3 3-3"/><path d="M20 12.5v1a5 5 0 0 1-5 5H4"/>'),
+  };
+  const EX = '<span class="ex-badge">Example</span>';
+
+  /* ---------- dates ---------- */
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const isYmd = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const isHM = (s) => typeof s === 'string' && /^\d{2}:\d{2}$/.test(s);
+  const parseYmd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const today = () => ymd(new Date());
+  const addDays = (s, n) => { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); };
+  const dayDiff = (a, b) => Math.round((parseYmd(b) - parseYmd(a)) / 86400000);
+  const monthStart = (s) => { const d = parseYmd(s); return new Date(d.getFullYear(), d.getMonth(), 1); };
+  const toMin = (s) => (isHM(s) ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3)) : NaN);
+  const fromMin = (m) => { const c = Math.max(0, Math.min(23 * 60 + 59, m)); return `${pad(Math.floor(c / 60))}:${pad(c % 60)}`; };
+
+  const LOCALE = (() => { try { return navigator.language || 'en-US'; } catch (e) { return 'en-US'; } })();
+  const F = (o) => { try { return new Intl.DateTimeFormat(LOCALE, o); } catch (e) { return new Intl.DateTimeFormat('en-US', o); } };
+  const fmtMonth = F({ month: 'long' });
+  const fmtWdLong = F({ weekday: 'long' });
+  const fmtWdShort = F({ weekday: 'short' });
+  const fmtWdNarrow = F({ weekday: 'narrow' });
+  const fmtDM = F({ day: 'numeric', month: 'short' });
+  const fmtDMY = F({ day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtWDM = F({ weekday: 'short', day: 'numeric', month: 'short' });
+  const fmtWDMY = F({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtLong = F({ weekday: 'long', day: 'numeric', month: 'long' });
+  const fmtTime = F({ hour: 'numeric', minute: '2-digit' });
+  const hm = (s) => { if (!isHM(s)) return ''; const [h, m] = s.split(':').map(Number); return fmtTime.format(new Date(2000, 0, 1, h, m)); };
+
+  const WEEK_START = (() => {
+    try {
+      const loc = new Intl.Locale(LOCALE);
+      const info = typeof loc.getWeekInfo === 'function' ? loc.getWeekInfo() : loc.weekInfo;
+      if (info && info.firstDay) return info.firstDay % 7;
+    } catch (e) { /* older browsers: Sunday */ }
+    return 0;
+  })();
+
+  function relDay(s) {
+    const diff = dayDiff(today(), s);
+    if (diff === 0) return 'Today';
+    if (diff === 1) return 'Tomorrow';
+    if (diff === -1) return 'Yesterday';
+    const d = parseYmd(s);
+    if (diff > 1 && diff < 7) return fmtWdLong.format(d);
+    return d.getFullYear() === new Date().getFullYear() ? fmtWDM.format(d) : fmtWDMY.format(d);
+  }
+
+  /* ---------- vocabulary ---------- */
+  const VIEWS = ['calendar', 'todo', 'goals', 'emotions'];
+  const COLS = ['events', 'tasks', 'goals', 'moods'];
+  const EVENT_COLORS = [['grey', 'Grey'], ['blue', 'Blue'], ['yellow', 'Gold'], ['magenta', 'Pink']];
+  const REPEATS = [['none', 'Never'], ['daily', 'Every day'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']];
+  const MOODS = ['', 'Awful', 'Bad', 'Okay', 'Good', 'Great'];
+  const FEELINGS = ['Happy', 'Calm', 'Grateful', 'Excited', 'Proud', 'Loved', 'Motivated', 'Tired', 'Bored', 'Anxious', 'Stressed', 'Sad', 'Lonely', 'Angry'];
+  const validColor = (k) => (EVENT_COLORS.some(([c]) => c === k) ? k : 'grey');
+  const validRepeat = (k) => (REPEATS.some(([c]) => c === k) ? k : 'none');
+  const colorVar = (k) => `var(--ev-${validColor(k)})`;
+
+  function faceSvg(level, filled) {
+    const mouths = {
+      1: 'M10.5 22.6Q16 17.6 21.5 22.6',
+      2: 'M11 21.6Q16 18.8 21 21.6',
+      3: 'M11.5 20.6H20.5',
+      4: 'M11 19Q16 22.8 21 19',
+      5: 'M10 18.2Q16 25.4 22 18.2',
+    };
+    const brows = level === 1 ? '<path d="M9.4 10.4l3.8 1.3M22.6 10.4l-3.8 1.3"/>' : '';
+    return `<svg class="face${filled ? ' is-filled' : ''}" style="--mc:var(--mood-${level})" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="face-bg" cx="16" cy="16" r="13.25"/><circle cx="11.75" cy="13.6" r="1.45" fill="currentColor" stroke="none"/><circle cx="20.25" cy="13.6" r="1.45" fill="currentColor" stroke="none"/><path d="${mouths[level]}"/>${brows}</svg>`;
+  }
+
+  /* ---------- recurrence ---------- */
+  function occursOn(ev, s) {
+    if (!isYmd(ev.date) || s < ev.date) return false;
+    if (s === ev.date) return true;
+    const a = parseYmd(ev.date), b = parseYmd(s);
+    switch (ev.repeat) {
+      case 'daily': return true;
+      case 'weekly': return a.getDay() === b.getDay();
+      case 'monthly': return a.getDate() === b.getDate();
+      case 'yearly': return a.getDate() === b.getDate() && a.getMonth() === b.getMonth();
+      default: return false;
+    }
+  }
+  const byTime = (a, b) => (a.allDay === b.allDay ? 0 : a.allDay ? -1 : 1) || (a.start || '').localeCompare(b.start || '') || a.title.localeCompare(b.title);
+  const eventsOn = (s) => Array.from(state.data.events.values()).filter((e) => occursOn(e, s)).sort(byTime);
+
+  /* ---------- state ---------- */
+  const PREFS_KEY = 'daybook.prefs.v1';
+  const PREVIEW_KEY = 'daybook.preview.v1';
+  const state = {
+    data: { events: new Map(), tasks: new Map(), goals: new Map(), moods: new Map() },
+    mode: 'connecting', // connecting | live | local | unavailable
+    readOnly: false,
+    notOwner: false,
+    loaded: {},
+    confirmed: {},
+    inflight: 0,
+    stale: false,
+    syncError: null,
+    view: 'calendar',
+    calMonth: monthStart(today()),
+    selDate: today(),
+    showDone: false,
+    showAchieved: false,
+    qaDue: null,
+    checkin: { level: 0, tags: new Set() },
+    moodLimit: 20,
+    weekFocus: null,
+  };
+  try { const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}'); if (VIEWS.includes(p.view)) state.view = p.view; } catch (e) { /* no storage */ }
+  const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ view: state.view })); } catch (e) { /* no storage */ } };
+
+  /* Every stored value is checked and given defaults before the page uses it. */
+  function normalize(col, id, raw) {
+    const r = raw || {};
+    const base = { id, createdAt: num(r.createdAt), updatedAt: num(r.updatedAt), example: r.example === true };
+    if (col === 'events') {
+      const start = isHM(r.start) ? r.start : '';
+      return { ...base, title: str(r.title, 200) || 'Untitled', date: isYmd(r.date) ? r.date : today(), allDay: r.allDay === true || !start, start, end: isHM(r.end) ? r.end : '', color: validColor(r.color), repeat: validRepeat(r.repeat), notes: str(r.notes, 4000) };
+    }
+    if (col === 'tasks') {
+      return { ...base, title: str(r.title, 300) || 'Untitled', due: isYmd(r.due) ? r.due : null, notes: str(r.notes, 4000), done: r.done === true, doneAt: num(r.doneAt) };
+    }
+    if (col === 'goals') {
+      const steps = Array.isArray(r.steps) ? r.steps.filter((s) => s && typeof s === 'object').slice(0, 200).map((s, i) => ({ id: str(s.id, 40) || `s${i}`, text: str(s.text, 300), done: s.done === true })) : [];
+      return { ...base, title: str(r.title, 200) || 'Untitled goal', why: str(r.why, 4000), target: isYmd(r.target) ? r.target : null, steps, achieved: r.achieved === true, achievedAt: num(r.achievedAt) };
+    }
+    const at = num(r.at) || num(r.createdAt) || Date.now();
+    return { ...base, level: Math.min(5, Math.max(1, Math.round(num(r.level) || 3))), tags: Array.isArray(r.tags) ? r.tags.filter((t) => typeof t === 'string').slice(0, 20).map((t) => t.slice(0, 40)) : [], note: str(r.note, 4000), at, date: isYmd(r.date) ? r.date : ymd(new Date(at)) };
+  }
+  const toDoc = (item) => { const out = { ...item }; delete out.id; if (!out.example) delete out.example; return out; };
+
+  /* ---------- storage: the artifact's own database, live across devices ---------- */
+  let db = null;
+  let desktopApi = null;
+  const unsubs = {};
+  const subRetries = {};
+  const writeQ = new Map();
+  const pendingDocs = new Map();
+  const MAX_WRITES = 4;
+  let activeWrites = 0;
+  const waiters = [];
+  const acquireSlot = () => (activeWrites < MAX_WRITES ? (activeWrites++, Promise.resolve()) : new Promise((r) => waiters.push(r)));
+  const releaseSlot = () => { const w = waiters.shift(); if (w) w(); else activeWrites--; };
+  let loadTimer = null;
+
+  const allLoaded = () => COLS.every((c) => state.loaded[c]);
+  const allConfirmed = () => COLS.every((c) => state.confirmed[c]);
+  const loadingFor = (col) => state.mode === 'connecting' || (state.mode === 'live' && !state.loaded[col]);
+
+  /* Firebase: your own project, one private folder per login (users/<id>/...) */
+  const FB_CONFIG = {
+    apiKey: 'AIzaSyBVX4gkSenTlrw_Ux_YkHnyI7YNaNY-v6o',
+    authDomain: 'daybook-662d2.firebaseapp.com',
+    projectId: 'daybook-662d2',
+    storageBucket: 'daybook-662d2.firebasestorage.app',
+    messagingSenderId: '678321835387',
+    appId: '1:678321835387:web:0da51127254b16da7341de',
+  };
+  let fsDb = null;
+  async function connect() {
+    if (!window.firebase || typeof window.firebase.initializeApp !== 'function') { startPreview(); return; }
+    try {
+      firebase.initializeApp(FB_CONFIG);
+      fsDb = firebase.firestore();
+      try { await fsDb.enablePersistence({ synchronizeTabs: true }); } catch (e) { /* private window: works online only */ }
+    } catch (e) { state.mode = 'unavailable'; renderAll(); return; }
+    bindAuth();
+    firebase.auth().onAuthStateChanged((u) => { if (u) startUser(u); else stopUser(); });
+  }
+  function stopListeners() {
+    for (const c of COLS) { if (unsubs[c]) { try { unsubs[c](); } catch (e) { /* closed */ } unsubs[c] = null; } }
+  }
+  function resetData() {
+    COLS.forEach((c) => { state.data[c] = new Map(); state.loaded[c] = false; state.confirmed[c] = false; subRetries[c] = 0; });
+    state.stale = false;
+    state.syncError = null;
+  }
+  function startUser(u) {
+    stopListeners();
+    const root = fsDb.collection('users').doc(u.uid);
+    db = { collection: (c) => root.collection(c) };
+    state.userEmail = u.email || '';
+    resetData();
+    state.mode = 'live';
+    $('#auth').hidden = true;
+    COLS.forEach(subscribe);
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(() => { if (!allConfirmed()) { state.stale = true; renderAll(); } }, 10000);
+    renderAll();
+  }
+  function stopUser() {
+    stopListeners();
+    db = null;
+    state.userEmail = '';
+    resetData();
+    state.mode = 'connecting';
+    setAuthMode('login');
+    $('#auth').hidden = false;
+    renderAll();
+  }
+  let authMode = 'login';
+  const AUTH_MSG = {
+    'auth/invalid-email': 'That email address doesn’t look right.',
+    'auth/missing-email': 'Enter your email address.',
+    'auth/missing-password': 'Enter your password.',
+    'auth/weak-password': 'Use a password with at least 6 characters.',
+    'auth/email-already-in-use': 'There’s already an account with that email. Log in instead.',
+    'auth/invalid-credential': 'Wrong email or password.',
+    'auth/invalid-login-credentials': 'Wrong email or password.',
+    'auth/wrong-password': 'Wrong email or password.',
+    'auth/user-not-found': 'Wrong email or password.',
+    'auth/too-many-requests': 'Too many tries. Wait a minute, then try again.',
+    'auth/network-request-failed': 'No internet connection. Check it and try again.',
+    'auth/operation-not-allowed': 'Email login is switched off in Firebase. Turn on Email/Password under Authentication.',
+  };
+  function authMsg(text, ok) {
+    const e = $('#authErr');
+    e.textContent = text;
+    e.className = ok ? 'auth-ok' : 'auth-err';
+    e.hidden = !text;
+  }
+  function setAuthMode(m) {
+    authMode = m;
+    const login = m === 'login';
+    $('#authTitle').textContent = login ? 'Log in' : 'Create account';
+    $('#authGo').textContent = login ? 'Log in' : 'Create account';
+    $('#authSwitch').textContent = login ? 'New here? Create an account' : 'Already have an account? Log in';
+    $('#authPass').setAttribute('autocomplete', login ? 'current-password' : 'new-password');
+    $('#authReset').hidden = !login;
+    authMsg('');
+  }
+  function bindAuth() {
+    $('#authForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = $('#authEmail').value.trim(), pass = $('#authPass').value;
+      if (!email) { authMsg('Enter your email address.'); return; }
+      if (!pass) { authMsg('Enter your password.'); return; }
+      const go = $('#authGo');
+      go.disabled = true;
+      authMsg('');
+      try {
+        if (authMode === 'login') await firebase.auth().signInWithEmailAndPassword(email, pass);
+        else await firebase.auth().createUserWithEmailAndPassword(email, pass);
+        $('#authPass').value = '';
+      } catch (err) { authMsg(AUTH_MSG[err && err.code] || 'Something went wrong. Try again.'); }
+      finally { go.disabled = false; }
+    });
+    $('#authSwitch').addEventListener('click', () => setAuthMode(authMode === 'login' ? 'signup' : 'login'));
+    $('#authReset').addEventListener('click', async () => {
+      const email = $('#authEmail').value.trim();
+      if (!email) { authMsg('Type your email above first, then tap Forgot password.'); return; }
+      try { await firebase.auth().sendPasswordResetEmail(email); authMsg('If that email has an account, a reset link is on its way.', true); }
+      catch (err) { authMsg(AUTH_MSG[err && err.code] || 'Couldn’t send the email. Try again.'); }
+    });
+  }
+  function renderAcct() {
+    const el = $('#acct');
+    if (!state.userEmail) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = `<span>Logged in as ${esc(state.userEmail)}</span><button type="button" class="ghost-btn" data-act="logout">Log out</button>`;
+  }
+
+  function subscribe(col) {
+    if (!db) return;
+    try {
+      unsubs[col] = db.collection(col).onSnapshot({ includeMetadataChanges: true }, (snap) => {
+        const m = new Map();
+        for (const d of snap.docs) { if (d.exists) m.set(d.id, normalize(col, d.id, d.data())); }
+        for (const [path, job] of pendingDocs) {
+          const [pc, pid] = path.split('/');
+          if (pc !== col) continue;
+          if (job.op === 'set') m.set(pid, normalize(col, pid, job.data)); else m.delete(pid);
+        }
+        state.data[col] = m;
+        state.loaded[col] = true;
+        if (!snap.metadata.fromCache) {
+          state.confirmed[col] = true;
+          subRetries[col] = 0;
+          if (allConfirmed()) { clearTimeout(loadTimer); state.stale = false; }
+        }
+        scheduleRender();
+      }, (err) => onSubError(col, err));
+    } catch (e) { onSubError(col, { code: 'unavailable' }); }
+  }
+
+  const KNOWN_CODES = ['invalid_argument', 'resource_exhausted', 'quota_exceeded', 'unavailable', 'revoked', 'not_granted', 'capability_disabled', 'capability_removed', 'transform_error'];
+  function onSubError(col, err) {
+    const code = err && err.code;
+    if (unsubs[col]) { try { unsubs[col](); } catch (e) { /* already closed */ } unsubs[col] = null; }
+    const retryable = !code || code === 'unavailable' || !KNOWN_CODES.includes(code);
+    subRetries[col] = (subRetries[col] || 0) + 1;
+    if (retryable && subRetries[col] <= 4) {
+      setTimeout(() => { if (db && !unsubs[col]) subscribe(col); }, 1500 * subRetries[col] + Math.random() * 1000);
+      return;
+    }
+    if (['revoked', 'not_granted', 'capability_disabled', 'capability_removed'].includes(code)) state.readOnly = true;
+    state.syncError = code || 'unavailable';
+    renderAll();
+  }
+
+  function dbWrite(col, id, op, data) {
+    const path = `${col}/${id}`;
+    pendingDocs.set(path, { op, data });
+    let q = writeQ.get(path);
+    if (!q) { q = { running: false, next: null }; writeQ.set(path, q); }
+    q.next = { op, data };
+    if (!q.running) drain(col, id, path, q);
+  }
+  async function drain(col, id, path, q) {
+    q.running = true;
+    while (q.next) {
+      const job = q.next;
+      q.next = null;
+      state.inflight++; renderSync();
+      await acquireSlot();
+      try { await runWrite(col, id, job, 0); }
+      catch (e) { if (!q.next) { pendingDocs.delete(path); await onWriteFailed(col, id, e); } }
+      finally { releaseSlot(); state.inflight--; renderSync(); }
+    }
+    q.running = false;
+    pendingDocs.delete(path);
+    if (writeQ.get(path) === q) writeQ.delete(path);
+  }
+  async function runWrite(col, id, job, attempt) {
+    const ref = db.collection(col).doc(id);
+    try {
+      if (job.op === 'set') await ref.set(job.data); else await ref.delete();
+    } catch (e) {
+      if (e && e.code === 'unavailable' && attempt === 0) { await sleep(500 + Math.random() * 900); return runWrite(col, id, job, 1); }
+      throw e;
+    }
+  }
+  async function onWriteFailed(col, id, e) {
+    const code = e && e.code;
+    if (code === 'quota_exceeded') toast('Your planner is full. Delete some old items, then try again.');
+    else if (code === 'invalid_argument' && state.notOwner) toast('Only the owner can change this planner.');
+    else if (['revoked', 'not_granted', 'capability_disabled', 'capability_removed'].includes(code)) { state.readOnly = true; toast('This planner can’t be changed here.'); }
+    else toast('That change didn’t save. Check your connection and try again.');
+    try {
+      const snap = await db.collection(col).doc(id).get();
+      if (snap.exists) state.data[col].set(id, normalize(col, id, snap.data())); else state.data[col].delete(id);
+    } catch (err) { /* leave what is on screen */ }
+    scheduleRender();
+  }
+
+  /* Opened outside claude.ai (a saved copy): keep data in this browser only and say so. */
+  function startPreview() {
+    state.mode = 'local';
+    try {
+      const raw = localStorage.getItem(PREVIEW_KEY);
+      if (raw) {
+        const obj = JSON.parse(raw);
+        for (const col of COLS) {
+          const m = new Map();
+          for (const [id, v] of Object.entries((obj && obj[col]) || {})) m.set(id, normalize(col, id, v));
+          state.data[col] = m;
+        }
+      }
+    } catch (e) { /* start empty */ }
+    COLS.forEach((c) => { state.loaded[c] = true; state.confirmed[c] = true; });
+    renderAll();
+  }
+  function savePreview() {
+    try {
+      const o = {};
+      for (const col of COLS) { o[col] = {}; for (const [id, v] of state.data[col]) o[col][id] = toDoc(v); }
+      localStorage.setItem(PREVIEW_KEY, JSON.stringify(o));
+    } catch (e) { /* no storage */ }
+  }
+
+  function canWrite() {
+    if (state.mode === 'local') return true;
+    if (state.mode === 'connecting') { toast('Still connecting. Try again in a moment.'); return false; }
+    if (state.mode !== 'live') { toast('Your planner isn’t available here.'); return false; }
+    if (state.readOnly) { toast(state.notOwner ? 'Only the owner can change this planner.' : 'This planner can’t be changed here.'); return false; }
+    return true;
+  }
+  function persist(col, id, op, data) {
+    if (state.mode === 'local') savePreview(); else dbWrite(col, id, op, data);
+  }
+  function put(col, item) {
+    if (!canWrite()) return false;
+    const now = Date.now();
+    const full = { ...item, createdAt: item.createdAt || now, updatedAt: now };
+    state.data[col].set(full.id, full);
+    persist(col, full.id, 'set', toDoc(full));
+    scheduleRender();
+    return true;
+  }
+  function del(col, id) {
+    if (!canWrite()) return null;
+    const prev = state.data[col].get(id);
+    if (!prev) return null;
+    state.data[col].delete(id);
+    persist(col, id, 'delete');
+    scheduleRender();
+    return prev;
+  }
+  function deleteWithUndo(col, id, noun) {
+    const prev = del(col, id);
+    if (prev) toast(`${noun} deleted`, { action: 'Undo', onAction: () => put(col, prev) });
+  }
+  const hasExamples = () => COLS.some((c) => Array.from(state.data[c].values()).some((v) => v.example));
+  function removeExamples() {
+    if (!canWrite()) return;
+    let n = 0;
+    for (const col of COLS) {
+      for (const [id, v] of Array.from(state.data[col])) {
+        if (!v.example) continue;
+        state.data[col].delete(id);
+        persist(col, id, 'delete');
+        n++;
+      }
+    }
+    scheduleRender();
+    toast(n ? 'Examples removed' : 'No examples left');
+  }
+
+  /* ---------- Mac app (installed from the Claude desktop app) ---------- */
+  async function setupDesktop(c) {
+    let desktop = null;
+    try { desktop = await c.use('desktop'); } catch (e) { return; }
+    if (!desktop) return;
+    if (desktop.window) {
+      desktopApi = desktop;
+      document.documentElement.classList.add('in-app');
+      let runs = 0;
+      try { runs = Number(sessionStorage.getItem('daybook.winopts')) || 0; sessionStorage.setItem('daybook.winopts', String(runs + 1)); } catch (e) { /* ignore */ }
+      if (runs < 3) {
+        try { await desktop.window.setOptions({ titleBarStyle: 'hiddenInset', minWidth: 380, minHeight: 560 }); } catch (e) { /* keep the default window */ }
+      }
+      try { await desktop.app.dock.setIcon(drawAppIcon()); } catch (e) { /* stock icon */ }
+      lastBadge = null;
+      updateBadge();
+      return;
+    }
+    if (desktop.install) {
+      try {
+        if ((await desktop.install.state()) !== 'available') return;
+        const b = $('#installBtn');
+        b.hidden = false;
+        b.onclick = async () => {
+          try { const r = await desktop.install.request(); if (r === 'installed') b.hidden = true; }
+          catch (e) { toast('Couldn’t install the app. Try “Install as app” in the artifact menu.'); }
+        };
+      } catch (e) { /* no install here */ }
+    }
+  }
+  function drawAppIcon() {
+    const S = 512, inset = 50, w = S - inset * 2, r = w * 0.2237;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext('2d');
+    const shape = (x, y, ww, rr) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, ww, ww, rr); else g.rect(x, y, ww, ww); };
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.45)'; g.shadowBlur = 22; g.shadowOffsetY = 9;
+    shape(inset, inset, w, r); g.fillStyle = '#0b0b0d'; g.fill(); g.restore();
+    const grad = g.createLinearGradient(0, inset, 0, inset + w);
+    grad.addColorStop(0, '#1d1d22'); grad.addColorStop(1, '#030304');
+    shape(inset, inset, w, r); g.fillStyle = grad; g.fill();
+    g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.10)'; shape(inset + 1.5, inset + 1.5, w - 3, r - 1.5); g.stroke();
+    const now = new Date();
+    g.textAlign = 'center';
+    g.fillStyle = '#a3a3ad'; g.font = '600 50px -apple-system, "SF Pro Display", system-ui, sans-serif';
+    g.fillText(fmtWdShort.format(now).toUpperCase(), S / 2, inset + 116);
+    g.fillStyle = '#f4f4f6'; g.font = '700 200px -apple-system, "SF Pro Display", system-ui, sans-serif';
+    g.fillText(String(now.getDate()), S / 2, inset + 322);
+    return cv.toDataURL('image/png');
+  }
+  let lastBadge = null;
+  function updateBadge() {
+    if (!desktopApi || !desktopApi.app || !desktopApi.app.dock) return;
+    const t = today();
+    let n = 0;
+    for (const x of state.data.tasks.values()) if (!x.done && x.due && x.due <= t) n++;
+    const text = n ? String(n) : '';
+    if (text === lastBadge) return;
+    lastBadge = text;
+    desktopApi.app.dock.setBadge(text).catch(() => {});
+  }
+
+  /* ---------- rendering ---------- */
+  let renderQueued = false;
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => { renderQueued = false; renderAll(); });
+  }
+  function renderAll() {
+    renderNav();
+    renderNotices();
+    renderSync();
+    if (state.view === 'calendar') renderCalendar();
+    else if (state.view === 'todo') renderTodo();
+    else if (state.view === 'goals') renderGoals();
+    else renderEmotions();
+    updateBadge();
+    renderAcct();
+  }
+
+  function setView(v) {
+    if (!VIEWS.includes(v)) return;
+    const changed = v !== state.view;
+    state.view = v;
+    savePrefs();
+    $$('.view').forEach((s) => { s.hidden = s.dataset.view !== v; });
+    $('#mainInner').classList.toggle('wide', v === 'calendar');
+    if (changed) window.scrollTo(0, 0);
+    renderAll();
+  }
+  function renderNav() {
+    $$('[data-nav]').forEach((b) => { if (b.dataset.nav === state.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    const t = today();
+    let due = 0;
+    for (const x of state.data.tasks.values()) if (!x.done && x.due && x.due <= t) due++;
+    $$('[data-count="todo"]').forEach((n) => { n.textContent = due ? String(due) : ''; });
+  }
+  function syncState() {
+    if (state.mode === 'local') return ['local', 'Preview: saved in this browser only'];
+    if (state.mode === 'unavailable') return ['error', 'Not connected'];
+    if (state.syncError) return ['error', 'Not syncing'];
+    if (state.mode === 'connecting' || !allLoaded()) return ['connecting', 'Connecting…'];
+    if (state.inflight > 0) return ['saving', 'Saving…'];
+    if (state.stale) return ['offline', 'Can’t reach sync'];
+    if (!allConfirmed()) return ['connecting', 'Syncing…'];
+    return ['synced', 'Synced across your devices'];
+  }
+  function renderSync() {
+    const [st, label] = syncState();
+    const el = $('#syncSide');
+    el.dataset.state = st;
+    el.querySelector('.sync-text').textContent = label;
+  }
+  function renderNotices() {
+    const out = [];
+    const notice = (text, act, label) => `<div class="notice"><p>${esc(text)}</p>${act ? `<button type="button" class="ghost-btn" data-act="${act}">${esc(label)}</button>` : ''}</div>`;
+    if (state.mode === 'unavailable') out.push(notice('Daybook couldn’t connect. Check your internet connection, then reload the page.'));
+    else if (state.notOwner) out.push(notice('This planner is private. Only its owner can see or change what’s in it.'));
+    else if (state.syncError) out.push(notice('Changes aren’t syncing right now. Reload the page to reconnect.'));
+    else if (state.stale) out.push(notice('Can’t reach your planner right now. What you see may be out of date.'));
+    else if (state.mode === 'local') out.push(notice('Preview copy: anything you add stays in this browser and doesn’t sync.'));
+    if (!state.readOnly && hasExamples()) out.push(notice('The items marked Example show how Daybook works.', 'remove-examples', 'Remove examples'));
+    const box = $('#notices');
+    box.innerHTML = out.join('');
+    box.hidden = !out.length;
+  }
+
+  /* Calendar */
+  function renderCalendar() {
+    const m = state.calMonth, y = m.getFullYear(), mo = m.getMonth();
+    $('#calMonthLabel').innerHTML = `${esc(fmtMonth.format(m))} <span>${y}</span>`;
+    const offset = (new Date(y, mo, 1).getDay() - WEEK_START + 7) % 7;
+    const cells = Math.ceil((offset + new Date(y, mo + 1, 0).getDate()) / 7) * 7;
+    const t = today();
+    let html = '';
+    for (let i = 0; i < cells; i++) {
+      const d = new Date(y, mo, 1 - offset + i);
+      const s = ymd(d);
+      const evs = eventsOn(s);
+      const cls = ['cal-cell', d.getMonth() === mo ? '' : 'out', s === t ? 'today' : '', s === state.selDate ? 'sel' : ''].filter(Boolean).join(' ');
+      const label = `${fmtLong.format(d)}${s === t ? ', today' : ''}${evs.length ? `, ${evs.length} event${evs.length > 1 ? 's' : ''}` : ''}`;
+      const dots = evs.slice(0, 3).map((e) => `<i style="--c:${colorVar(e.color)}"></i>`).join('');
+      html += `<button type="button" class="${cls}" data-date="${s}" aria-pressed="${s === state.selDate}" aria-label="${esc(label)}"><span class="cal-num">${d.getDate()}</span><span class="cal-dots">${dots}</span></button>`;
+    }
+    $('#calGrid').innerHTML = html;
+    renderDay();
+  }
+  function renderDay() {
+    const s = state.selDate, d = parseYmd(s);
+    const rel = dayDiff(today(), s);
+    const wd = fmtWdLong.format(d);
+    const head = rel === 0 ? `Today · ${wd}` : rel === 1 ? `Tomorrow · ${wd}` : rel === -1 ? `Yesterday · ${wd}` : wd;
+    const evs = eventsOn(s);
+    const tasks = Array.from(state.data.tasks.values()).filter((x) => x.due === s).sort((a, b) => (a.done - b.done) || (a.createdAt - b.createdAt));
+    const moods = Array.from(state.data.moods.values()).filter((x) => x.date === s).sort((a, b) => a.at - b.at);
+    let html = `<div class="day-head"><div class="day-big">${d.getDate()}</div><div class="day-meta"><div class="day-wd">${esc(head)}</div><div class="day-my">${esc(fmtMonth.format(d))} ${d.getFullYear()}</div></div><button type="button" class="ghost-btn" data-act="add-event">${ICON.plus}Event</button></div>`;
+    if (evs.length) html += `<ul class="rows">${evs.map(evRow).join('')}</ul>`;
+    else html += `<p class="empty">${loadingFor('events') ? 'Events for this day will show here.' : 'Nothing planned.'}</p>`;
+    if (tasks.length) html += `<div class="label day-section">To-dos due</div><ul class="rows">${tasks.map((x) => taskRow(x, false)).join('')}</ul>`;
+    if (moods.length) html += `<div class="label day-section">Mood</div><ul class="rows">${moods.map(moodRow).join('')}</ul>`;
+    $('#calDay').innerHTML = html;
+  }
+  function evRow(e) {
+    const time = e.allDay ? '<span class="ev-time">All day</span>' : `<span class="ev-time">${esc(hm(e.start))}${e.end ? `<small>${esc(hm(e.end))}</small>` : ''}</span>`;
+    const rep = e.repeat !== 'none' ? `<span class="ev-rep" title="${esc(REPEATS.find(([k]) => k === e.repeat)[1])}">${ICON.repeat}</span>` : '<span></span>';
+    return `<li><button type="button" class="ev-row" data-edit-event="${esc(e.id)}">${time}<span class="ev-dot" style="--c:${colorVar(e.color)}"></span><span class="ev-body"><span class="ev-title">${esc(e.title)}${e.example ? EX : ''}</span>${e.notes ? `<span class="ev-note">${esc(e.notes)}</span>` : ''}</span>${rep}</button></li>`;
+  }
+  function selectDate(s) {
+    const prevKey = state.calMonth.getFullYear() * 12 + state.calMonth.getMonth();
+    state.selDate = s;
+    const ms = monthStart(s);
+    const key = ms.getFullYear() * 12 + ms.getMonth();
+    state.calMonth = ms;
+    renderCalendar();
+    if (key !== prevKey) animateGrid(key > prevKey ? 1 : -1);
+  }
+  function shiftMonth(n) {
+    const m = state.calMonth;
+    state.calMonth = new Date(m.getFullYear(), m.getMonth() + n, 1);
+    const t = today(), tm = monthStart(t);
+    state.selDate = tm.getTime() === state.calMonth.getTime() ? t : ymd(state.calMonth);
+    renderCalendar();
+    animateGrid(n);
+  }
+  function animateGrid(n) {
+    const g = $('#calGrid');
+    g.classList.remove('anim-next', 'anim-prev');
+    void g.offsetWidth;
+    g.classList.add(n > 0 ? 'anim-next' : 'anim-prev');
+  }
+
+  /* To-Do */
+  function taskRow(x, showDue = true) {
+    const t = today();
+    const meta = [];
+    if (showDue && x.due && !x.done) meta.push(`<span class="${x.due < t ? 'late' : ''}">${esc(relDay(x.due))}</span>`);
+    if (x.notes) meta.push(`<span class="trunc">${esc(x.notes.split('\n')[0])}</span>`);
+    return `<li class="task${x.done ? ' done' : ''}"><button type="button" class="check" role="checkbox" aria-checked="${x.done}" aria-label="${esc(x.title)}" data-toggle-task="${esc(x.id)}"><span class="ring">${ICON.check}</span></button><button type="button" class="task-main" data-edit-task="${esc(x.id)}"><span class="task-title">${esc(x.title)}${x.example ? EX : ''}</span>${meta.length ? `<span class="task-meta">${meta.join('<span aria-hidden="true">·</span>')}</span>` : ''}</button></li>`;
+  }
+  function renderTodo() {
+    const t = today();
+    const all = Array.from(state.data.tasks.values());
+    const byCreated = (a, b) => a.createdAt - b.createdAt;
+    const byDue = (a, b) => a.due.localeCompare(b.due) || byCreated(a, b);
+    const open = all.filter((x) => !x.done);
+    const done = all.filter((x) => x.done).sort((a, b) => b.doneAt - a.doneAt);
+    const overdue = open.filter((x) => x.due && x.due < t).sort(byDue);
+    const todays = open.filter((x) => x.due === t).sort(byCreated);
+    const upcoming = open.filter((x) => x.due && x.due > t).sort(byDue);
+    const nodate = open.filter((x) => !x.due).sort(byCreated);
+    const parts = [];
+    if (open.length) parts.push(`${open.length} open`);
+    if (todays.length) parts.push(`${todays.length} due today`);
+    if (overdue.length) parts.push(`${overdue.length} overdue`);
+    $('#todoSub').textContent = parts.length ? parts.join(' · ') : (done.length ? 'All done' : 'Nothing on your list yet');
+    const group = (title, items, cls, showDue) => (items.length ? `<section class="group"><h2 class="label group-head ${cls}">${title}<span class="n">${items.length}</span></h2><ul class="rows">${items.map((x) => taskRow(x, showDue)).join('')}</ul></section>` : '');
+    let html = group('Overdue', overdue, 'danger', true) + group('Today', todays, '', false) + group('Upcoming', upcoming, '', true) + group('No date', nodate, '', false);
+    if (!open.length) {
+      if (loadingFor('tasks')) html += '<p class="empty">Your tasks will show here.</p>';
+      else if (done.length) html += '<div class="empty-card"><div class="t">All done</div><p>Everything on your list is ticked off.</p></div>';
+      else html += '<div class="empty-card"><div class="t">Nothing on your list</div><p>Type in the box above and press Enter to add your first task. Give it a date and it shows up on your calendar too.</p></div>';
+    }
+    if (done.length) {
+      html += `<section class="group"><button type="button" class="label group-head" data-act="toggle-done" aria-expanded="${state.showDone}">Completed<span class="n">${done.length}</span>${ICON.chevD}</button>`;
+      if (state.showDone) html += `<ul class="rows">${done.slice(0, 150).map((x) => taskRow(x, false)).join('')}</ul><div class="clear-row"><button type="button" class="ghost-btn" data-act="clear-done">Clear completed</button></div>`;
+      html += '</section>';
+    }
+    $('#taskList').innerHTML = html;
+  }
+  const resolveDue = (q) => (q === 'today' ? today() : q === 'tomorrow' ? addDays(today(), 1) : isYmd(q) ? q : null);
+  function setQaDue(q) {
+    state.qaDue = q && q !== 'none' ? q : null;
+    $$('#taskChips [data-due]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.due === (state.qaDue || 'none'))));
+    const custom = isYmd(state.qaDue);
+    $('#chipDate').setAttribute('aria-pressed', String(custom));
+    $('#chipDateLabel').textContent = custom ? relDay(state.qaDue) : 'Pick date';
+    if (!custom) $('#taskDate').value = '';
+  }
+  function addQuickTask() {
+    const input = $('#taskInput');
+    const title = input.value.trim();
+    if (!title) return;
+    const due = resolveDue(state.qaDue);
+    if (put('tasks', { id: uid(), title, due, notes: '', done: false, doneAt: 0 })) {
+      input.value = '';
+      $('#taskSubmit').hidden = true;
+      if (due && due !== today()) { const r = relDay(due); toast(`Added for ${r === 'Tomorrow' || r === 'Yesterday' ? r.toLowerCase() : r}`); }
+    }
+  }
+  function maybeHideChips() {
+    if ($('#qa').contains(document.activeElement)) return;
+    if ($('#taskInput').value.trim() || state.qaDue) return;
+    $('#taskChips').hidden = true;
+  }
+  function toggleTask(id, btn) {
+    const x = state.data.tasks.get(id);
+    if (!x || !canWrite()) return;
+    const done = !x.done;
+    btn.setAttribute('aria-checked', String(done));
+    const row = btn.closest('.task');
+    if (row) row.classList.toggle('done', done);
+    const commit = () => { const cur = state.data.tasks.get(id); if (cur) put('tasks', { ...cur, done, doneAt: done ? Date.now() : 0 }); };
+    if (done) setTimeout(commit, 340); else commit();
+  }
+  function clearCompleted() {
+    if (!canWrite()) return;
+    const done = Array.from(state.data.tasks.values()).filter((x) => x.done);
+    if (!done.length) return;
+    done.forEach((x) => { state.data.tasks.delete(x.id); persist('tasks', x.id, 'delete'); });
+    scheduleRender();
+    toast(`Cleared ${done.length} completed task${done.length > 1 ? 's' : ''}`, { action: 'Undo', onAction: () => done.forEach((x) => put('tasks', x)) });
+  }
+
+  /* Goals */
+  function renderGoals() {
+    const all = Array.from(state.data.goals.values());
+    const active = all.filter((g) => !g.achieved).sort((a, b) => (a.target || '9999').localeCompare(b.target || '9999') || a.createdAt - b.createdAt);
+    const achieved = all.filter((g) => g.achieved).sort((a, b) => b.achievedAt - a.achievedAt);
+    $('#goalsSub').textContent = active.length ? `${active.length} in progress${achieved.length ? ` · ${achieved.length} achieved` : ''}` : achieved.length ? `${achieved.length} achieved` : 'Something to work toward';
+    let html = active.map(goalCard).join('');
+    if (!active.length) {
+      if (loadingFor('goals')) html += '<p class="empty">Your goals will show here.</p>';
+      else html += `<div class="empty-card"><div class="t">${achieved.length ? 'No goals in progress' : 'No goals yet'}</div><p>Pick something to work toward, break it into small steps and tick them off as you go.</p><button type="button" class="btn primary" data-act="add-goal">Add a goal</button></div>`;
+    }
+    if (achieved.length) {
+      html += `<section class="achieved-sec"><button type="button" class="label group-head" data-act="toggle-achieved" aria-expanded="${state.showAchieved}">Achieved<span class="n">${achieved.length}</span>${ICON.chevD}</button>${state.showAchieved ? achieved.map(goalCard).join('') : ''}</section>`;
+    }
+    $('#goalList').innerHTML = html;
+  }
+  function goalCard(g) {
+    const total = g.steps.length;
+    const doneN = g.steps.filter((s) => s.done).length;
+    const pct = g.achieved ? 100 : total ? Math.round((doneN / total) * 100) : 0;
+    const meta = [];
+    if (g.achieved) meta.push(`<span class="good">${ICON.check}Achieved${g.achievedAt ? ` ${esc(fmtDM.format(new Date(g.achievedAt)))}` : ''}</span>`);
+    else if (g.target) {
+      const left = dayDiff(today(), g.target);
+      meta.push(esc(`By ${fmtDMY.format(parseYmd(g.target))}`));
+      meta.push(left > 1 ? `${left} days left` : left === 1 ? '1 day left' : left === 0 ? 'Due today' : `<span class="late">${-left} day${left === -1 ? '' : 's'} past target</span>`);
+    }
+    const next = !g.achieved && g.steps.find((s) => !s.done);
+    const stats = total ? `<span>${doneN} of ${total} steps</span><span>${pct}%</span>` : `<span>${g.achieved ? 'Done' : 'Add steps to track progress'}</span>`;
+    return `<article class="goal${g.achieved ? ' achieved' : ''}"><button type="button" class="goal-open" data-edit-goal="${esc(g.id)}"><div class="goal-top"><h3 class="goal-title">${esc(g.title)}${g.example ? EX : ''}</h3>${ICON.chevR}</div>${meta.length ? `<div class="goal-meta">${meta.join(' · ')}</div>` : ''}<div class="meter" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div><div class="goal-stats">${stats}</div></button>${next ? `<div class="goal-next"><button type="button" class="check" role="checkbox" aria-checked="false" aria-label="${esc(next.text)}" data-goal-step="${esc(g.id)}|${esc(next.id)}"><span class="ring">${ICON.check}</span></button><span class="label next-label">Next</span><span class="next-text">${esc(next.text)}</span></div>` : ''}</article>`;
+  }
+  function tickGoalStep(key, btn) {
+    const [gid, sid] = key.split('|');
+    if (!state.data.goals.get(gid) || !canWrite()) return;
+    btn.setAttribute('aria-checked', 'true');
+    setTimeout(() => {
+      const cur = state.data.goals.get(gid);
+      if (!cur) return;
+      const steps = cur.steps.map((s) => (s.id === sid ? { ...s, done: true } : s));
+      if (!put('goals', { ...cur, steps })) return;
+      if (steps.length && steps.every((s) => s.done)) {
+        toast('Every step is done', { action: 'Mark achieved', onAction: () => { const c = state.data.goals.get(gid); if (c && put('goals', { ...c, achieved: true, achievedAt: Date.now() })) toast('Goal achieved'); } });
+      }
+    }, 340);
+  }
+
+  /* Emotions */
+  function groupMoods() {
+    const m = new Map();
+    for (const x of state.data.moods.values()) { if (!m.has(x.date)) m.set(x.date, []); m.get(x.date).push(x); }
+    return m;
+  }
+  const avgLevel = (list) => Math.round(list.reduce((a, x) => a + x.level, 0) / list.length);
+  function topTags(list, n) {
+    const c = new Map();
+    list.forEach((x) => x.tags.forEach((t) => c.set(t, (c.get(t) || 0) + 1)));
+    return Array.from(c).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n).map(([t]) => t);
+  }
+  function renderEmotions() {
+    const todays = Array.from(state.data.moods.values()).filter((m) => m.date === today()).length;
+    $('#emoSub').textContent = todays ? `You’ve checked in ${todays === 1 ? 'once' : `${todays} times`} today` : 'Take a moment to check in';
+    renderCheckin();
+    renderWeek();
+    renderMoodList();
+  }
+  function renderCheckin() {
+    $$('#faces .face-btn').forEach((b) => {
+      const l = Number(b.dataset.level), on = l === state.checkin.level;
+      b.setAttribute('aria-pressed', String(on));
+      b.innerHTML = `${faceSvg(l, on)}<span>${MOODS[l]}</span>`;
+    });
+    $('#checkinMore').hidden = !state.checkin.level;
+    $$('#tagPicker .tag').forEach((b) => b.setAttribute('aria-pressed', String(state.checkin.tags.has(b.dataset.tag))));
+  }
+  function renderWeek() {
+    const t = today(), byDay = groupMoods();
+    let html = '';
+    for (let i = 6; i >= 0; i--) {
+      const s = addDays(t, -i), d = parseYmd(s), list = byDay.get(s) || [];
+      const lvl = list.length ? avgLevel(list) : 0;
+      const label = `${fmtWDM.format(d)}: ${lvl ? `${MOODS[lvl]}, ${list.length} check-in${list.length > 1 ? 's' : ''}` : 'no check-in'}`;
+      html += `<button type="button" class="wk-day${s === t ? ' is-today' : ''}" data-week-day="${s}" aria-label="${esc(label)}">${lvl ? faceSvg(lvl, true) : '<span class="wk-empty"></span>'}<span class="wk-l">${esc(fmtWdNarrow.format(d))}</span></button>`;
+    }
+    $('#weekStrip').innerHTML = html;
+    renderWeekReadout();
+  }
+  function renderWeekReadout() {
+    const el = $('#weekReadout'), byDay = groupMoods(), t = today();
+    const f = state.weekFocus;
+    if (f) {
+      const list = byDay.get(f) || [];
+      const day = relDay(f);
+      if (!list.length) { el.textContent = `${day}: no check-in`; return; }
+      const tags = topTags(list, 3);
+      el.innerHTML = `${esc(day)}: <strong>${MOODS[avgLevel(list)]}</strong>${tags.length ? ` · ${esc(tags.join(', '))}` : ''}`;
+      return;
+    }
+    const recent = [];
+    for (let i = 0; i < 7; i++) recent.push(...(byDay.get(addDays(t, -i)) || []));
+    if (!recent.length) { el.textContent = 'Check in each day and your week shows up here.'; return; }
+    const tags = topTags(recent, 2);
+    el.innerHTML = `Mostly <strong>${MOODS[avgLevel(recent)].toLowerCase()}</strong> this week${tags.length ? ` · you felt ${esc(tags.join(' and ').toLowerCase())} most` : ''}`;
+  }
+  function moodRow(m) {
+    return `<li><button type="button" class="mood-row" data-edit-mood="${esc(m.id)}">${faceSvg(m.level, true)}<span class="mood-body"><span class="mood-level">${MOODS[m.level]}${m.example ? EX : ''}</span>${m.tags.length ? `<span class="mood-tags">${esc(m.tags.join(' · '))}</span>` : ''}${m.note ? `<span class="mood-note">${esc(m.note)}</span>` : ''}</span><span class="mood-time">${esc(fmtTime.format(new Date(m.at)))}</span></button></li>`;
+  }
+  function renderMoodList() {
+    const all = Array.from(state.data.moods.values()).sort((a, b) => b.at - a.at);
+    if (!all.length) {
+      $('#moodList').innerHTML = `<p class="empty">${loadingFor('moods') ? 'Your check-ins will show here.' : 'No check-ins yet. Pick a face above to log how you feel.'}</p>`;
+      return;
+    }
+    const shown = all.slice(0, state.moodLimit);
+    let html = '', day = null;
+    for (const m of shown) {
+      if (m.date !== day) { if (day !== null) html += '</ul>'; html += `<div class="label">${esc(relDay(m.date))}</div><ul class="rows">`; day = m.date; }
+      html += moodRow(m);
+    }
+    html += '</ul>';
+    if (all.length > shown.length) html += '<div class="more-row"><button type="button" class="ghost-btn" data-act="more-moods">Show older check-ins</button></div>';
+    $('#moodList').innerHTML = html;
+  }
+  function saveCheckin() {
+    const level = state.checkin.level;
+    if (!level) return;
+    const now = Date.now();
+    if (put('moods', { id: uid(), level, tags: Array.from(state.checkin.tags), note: $('#moodNote').value.trim(), at: now, date: ymd(new Date(now)) })) {
+      resetCheckin();
+      toast('Check-in saved');
+    }
+  }
+  function resetCheckin() {
+    state.checkin = { level: 0, tags: new Set() };
+    $('#moodNote').value = '';
+    renderCheckin();
+  }
+
+  /* ---------- sheet (add and edit forms) ---------- */
+  const sheet = $('#sheet');
+  let sheetCtx = null;
+  function openSheet({ title, body, saveLabel = 'Save', canSave = () => true, onSave, onOpen }) {
+    sheet.innerHTML = `<form class="sheet-form" id="sheetForm" novalidate><div class="sheet-head"><button type="button" class="text-btn left" data-sheet="cancel">Cancel</button><h2 class="sheet-title" id="sheetTitle">${esc(title)}</h2><button type="submit" class="text-btn strong right" id="sheetSave">${esc(saveLabel)}</button></div><div class="sheet-body">${body}</div></form>`;
+    sheetCtx = { canSave, onSave };
+    const form = $('#sheetForm');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!sheetCtx || !sheetCtx.canSave()) return;
+      if (sheetCtx.onSave() !== false) closeSheet();
+    });
+    const refresh = () => { const b = $('#sheetSave'); if (b && sheetCtx) b.disabled = !sheetCtx.canSave(); };
+    form.addEventListener('input', refresh);
+    form.addEventListener('change', refresh);
+    form.querySelector('[data-sheet="cancel"]').addEventListener('click', closeSheet);
+    document.documentElement.classList.add('modal-open');
+    sheet.classList.remove('closing');
+    try { sheet.showModal(); } catch (e) { sheet.setAttribute('open', ''); }
+    if (onOpen) onOpen(form);
+    refresh();
+  }
+  function closeSheet() {
+    if (!sheet.open) return;
+    sheet.classList.add('closing');
+    const finish = () => {
+      sheet.classList.remove('closing');
+      try { sheet.close(); } catch (e) { sheet.removeAttribute('open'); }
+      document.documentElement.classList.remove('modal-open');
+      sheet.innerHTML = '';
+      sheetCtx = null;
+    };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish(); else setTimeout(finish, 170);
+  }
+  sheet.addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
+  const bindDelete = (fn) => { const b = sheet.querySelector('[data-sheet="delete"]'); if (b) b.addEventListener('click', () => { closeSheet(); fn(); }); };
+  const val = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+
+  function openEventSheet(ev, presetDate) {
+    const isNew = !ev;
+    const date = presetDate || state.selDate || today();
+    const nextHour = new Date().getHours() + 1;
+    const defStart = date === today() && nextHour >= 9 && nextHour <= 22 ? fromMin(nextHour * 60) : '09:00';
+    const e = ev || { id: uid(), title: '', date, allDay: false, start: defStart, end: fromMin(toMin(defStart) + 60), color: 'grey', repeat: 'none', notes: '' };
+    const body = `
+      <label class="sr-only" for="evTitle">Title</label>
+      <input class="input title" id="evTitle" placeholder="Event title" value="${esc(e.title)}" maxlength="200" autocomplete="off"${isNew ? ' autofocus' : ''}>
+      <div class="field"><label for="evDate">Date</label><input class="input" type="date" id="evDate" value="${esc(e.date)}"></div>
+      <label class="switch-row" for="evAllDay"><span>All day</span><input type="checkbox" class="switch" id="evAllDay"${e.allDay ? ' checked' : ''}></label>
+      <div class="row2" id="evTimes"${e.allDay ? ' hidden' : ''}>
+        <div class="field"><label for="evStart">Starts</label><input class="input" type="time" id="evStart" value="${esc(e.start || '09:00')}"></div>
+        <div class="field"><label for="evEnd">Ends</label><input class="input" type="time" id="evEnd" value="${esc(e.end)}"></div>
+      </div>
+      <div class="field"><label for="evRepeat">Repeat</label><select class="input" id="evRepeat">${REPEATS.map(([k, l]) => `<option value="${k}"${k === e.repeat ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><span class="label" id="evColorLabel">Colour</span><div class="swatches" role="radiogroup" aria-labelledby="evColorLabel">${EVENT_COLORS.map(([k, l]) => `<button type="button" class="swatch" role="radio" aria-checked="${k === e.color}" aria-label="${l}" data-color="${k}" style="--c:var(--ev-${k})">${ICON.check}</button>`).join('')}</div></div>
+      <div class="field"><label for="evNotes">Notes</label><textarea class="input area" id="evNotes" rows="3" maxlength="4000" placeholder="Add details">${esc(e.notes)}</textarea></div>
+      ${isNew ? '' : '<button type="button" class="danger-btn" data-sheet="delete">Delete event</button>'}`;
+    openSheet({
+      title: isNew ? 'New event' : 'Edit event',
+      saveLabel: isNew ? 'Add' : 'Save',
+      body,
+      canSave: () => !!val('evTitle').trim() && isYmd(val('evDate')),
+      onOpen: () => {
+        let dur = toMin(e.end) - toMin(e.start);
+        if (!(dur > 0)) dur = 60;
+        $('#evAllDay').addEventListener('change', (x) => { $('#evTimes').hidden = x.target.checked; });
+        $('#evStart').addEventListener('change', () => { const s = val('evStart'); if (isHM(s)) $('#evEnd').value = fromMin(toMin(s) + dur); });
+        $('#evEnd').addEventListener('change', () => { const d = toMin(val('evEnd')) - toMin(val('evStart')); if (d > 0) dur = d; });
+        sheet.querySelector('.swatches').addEventListener('click', (x) => {
+          const b = x.target.closest('[data-color]');
+          if (!b) return;
+          $$('.swatch', sheet).forEach((s) => s.setAttribute('aria-checked', String(s === b)));
+        });
+        bindDelete(() => deleteWithUndo('events', e.id, 'Event'));
+      },
+      onSave: () => {
+        const allDayOn = $('#evAllDay').checked;
+        const start = allDayOn ? '' : val('evStart');
+        let end = allDayOn ? '' : val('evEnd');
+        if (!isHM(start) || !isHM(end) || toMin(end) <= toMin(start)) end = '';
+        const picked = sheet.querySelector('.swatch[aria-checked="true"]');
+        const item = { ...e, title: val('evTitle').trim(), date: val('evDate'), allDay: allDayOn || !isHM(start), start: isHM(start) ? start : '', end, color: picked ? picked.dataset.color : 'grey', repeat: validRepeat(val('evRepeat')), notes: val('evNotes').trim(), example: false };
+        if (!put('events', item)) return false;
+        if (state.view === 'calendar') selectDate(item.date);
+        toast(isNew ? 'Event added' : 'Event saved');
+        return true;
+      },
+    });
+  }
+
+  function openTaskSheet(x) {
+    const body = `
+      <label class="sr-only" for="tkTitle">Task</label>
+      <input class="input title" id="tkTitle" placeholder="Task" value="${esc(x.title)}" maxlength="300" autocomplete="off">
+      <div class="field"><label for="tkDue">Due date</label><div class="date-row"><input class="input" type="date" id="tkDue" value="${esc(x.due || '')}"><button type="button" class="text-btn" id="tkDueClear">Clear</button></div></div>
+      <div class="field"><label for="tkNotes">Notes</label><textarea class="input area" id="tkNotes" rows="3" maxlength="4000" placeholder="Add details">${esc(x.notes)}</textarea></div>
+      <label class="switch-row" for="tkDone"><span>Completed</span><input type="checkbox" class="switch" id="tkDone"${x.done ? ' checked' : ''}></label>
+      <button type="button" class="danger-btn" data-sheet="delete">Delete task</button>`;
+    openSheet({
+      title: 'Edit task',
+      body,
+      canSave: () => !!val('tkTitle').trim(),
+      onOpen: () => {
+        $('#tkDueClear').addEventListener('click', () => { $('#tkDue').value = ''; });
+        bindDelete(() => deleteWithUndo('tasks', x.id, 'Task'));
+      },
+      onSave: () => {
+        const done = $('#tkDone').checked;
+        const due = val('tkDue');
+        if (!put('tasks', { ...x, title: val('tkTitle').trim(), due: isYmd(due) ? due : null, notes: val('tkNotes').trim(), done, doneAt: done ? (x.done ? x.doneAt : Date.now()) : 0, example: false })) return false;
+        toast('Task saved');
+        return true;
+      },
+    });
+  }
+
+  function openGoalSheet(goal) {
+    const isNew = !goal;
+    const g = goal || { id: uid(), title: '', why: '', target: null, steps: [], achieved: false, achievedAt: 0 };
+    const steps = g.steps.map((s) => ({ ...s }));
+    const body = `
+      <label class="sr-only" for="glTitle">Goal</label>
+      <input class="input title" id="glTitle" placeholder="What do you want to achieve?" value="${esc(g.title)}" maxlength="200" autocomplete="off"${isNew ? ' autofocus' : ''}>
+      <div class="field"><label for="glWhy">Why it matters</label><textarea class="input area" id="glWhy" rows="2" maxlength="4000" placeholder="Optional">${esc(g.why)}</textarea></div>
+      <div class="field"><label for="glTarget">Target date</label><div class="date-row"><input class="input" type="date" id="glTarget" value="${esc(g.target || '')}"><button type="button" class="text-btn" id="glTargetClear">Clear</button></div></div>
+      <div class="field"><span class="label">Steps</span><ul class="step-list" id="glSteps"></ul>
+        <div class="step-add"><label class="sr-only" for="glStepNew">New step</label><input class="input" id="glStepNew" placeholder="Add a step" maxlength="300" autocomplete="off" enterkeyhint="done"><button type="button" class="btn small" id="glStepAdd">Add</button></div>
+      </div>
+      ${isNew ? '' : `<label class="switch-row" for="glAchieved"><span>Achieved</span><input type="checkbox" class="switch" id="glAchieved"${g.achieved ? ' checked' : ''}></label><button type="button" class="danger-btn" data-sheet="delete">Delete goal</button>`}`;
+    openSheet({
+      title: isNew ? 'New goal' : 'Edit goal',
+      saveLabel: isNew ? 'Add' : 'Save',
+      body,
+      canSave: () => !!val('glTitle').trim(),
+      onOpen: () => {
+        const list = $('#glSteps');
+        const draw = () => {
+          list.innerHTML = steps.length
+            ? steps.map((s, i) => `<li class="step"><button type="button" class="check" role="checkbox" aria-checked="${s.done}" aria-label="Step ${i + 1} done" data-step-toggle="${i}"><span class="ring">${ICON.check}</span></button><input class="step-text" value="${esc(s.text)}" data-step-text="${i}" maxlength="300" aria-label="Step ${i + 1}"><button type="button" class="icon-btn" data-step-del="${i}" aria-label="Remove step ${i + 1}">${ICON.x}</button></li>`).join('')
+            : '<li class="step-empty">Break the goal into small steps you can tick off.</li>';
+        };
+        draw();
+        list.addEventListener('click', (x) => {
+          const t = x.target.closest('[data-step-toggle],[data-step-del]');
+          if (!t) return;
+          if (t.dataset.stepToggle != null) { const i = Number(t.dataset.stepToggle); steps[i].done = !steps[i].done; t.setAttribute('aria-checked', String(steps[i].done)); }
+          else { steps.splice(Number(t.dataset.stepDel), 1); draw(); }
+        });
+        list.addEventListener('input', (x) => { const t = x.target.closest('[data-step-text]'); if (t) steps[Number(t.dataset.stepText)].text = t.value; });
+        list.addEventListener('keydown', (x) => { if (x.key === 'Enter' && x.target.matches('.step-text')) { x.preventDefault(); x.target.blur(); } });
+        const add = () => { const inp = $('#glStepNew'); const v = inp.value.trim(); if (!v) return; steps.push({ id: uid(), text: v, done: false }); inp.value = ''; draw(); inp.focus(); };
+        $('#glStepAdd').addEventListener('click', add);
+        $('#glStepNew').addEventListener('keydown', (x) => { if (x.key === 'Enter') { x.preventDefault(); add(); } });
+        $('#glTargetClear').addEventListener('click', () => { $('#glTarget').value = ''; });
+        bindDelete(() => deleteWithUndo('goals', g.id, 'Goal'));
+      },
+      onSave: () => {
+        const typed = val('glStepNew').trim();
+        if (typed) steps.push({ id: uid(), text: typed, done: false });
+        const clean = steps.map((s) => ({ id: s.id, text: s.text.trim(), done: !!s.done })).filter((s) => s.text);
+        const achieved = isNew ? false : $('#glAchieved').checked;
+        const target = val('glTarget');
+        if (!put('goals', { ...g, title: val('glTitle').trim(), why: val('glWhy').trim(), target: isYmd(target) ? target : null, steps: clean, achieved, achievedAt: achieved ? (g.achieved ? g.achievedAt : Date.now()) : 0, example: false })) return false;
+        toast(isNew ? 'Goal added' : 'Goal saved');
+        return true;
+      },
+    });
+  }
+
+  function openMoodSheet(m) {
+    let level = m.level;
+    const tags = new Set(m.tags);
+    const words = FEELINGS.concat(m.tags.filter((t) => !FEELINGS.includes(t)));
+    const faces = () => [1, 2, 3, 4, 5].map((l) => `<button type="button" class="face-btn" data-sheet-level="${l}" aria-pressed="${l === level}" style="--mc:var(--mood-${l})">${faceSvg(l, l === level)}<span>${MOODS[l]}</span></button>`).join('');
+    const at = new Date(m.at);
+    const body = `
+      <div class="faces in-sheet" id="smFaces" role="group" aria-label="Mood">${faces()}</div>
+      <div class="tags" id="smTags" role="group" aria-label="Feelings">${words.map((w) => `<button type="button" class="tag" data-sheet-tag="${esc(w)}" aria-pressed="${tags.has(w)}">${esc(w)}</button>`).join('')}</div>
+      <div class="field"><label for="smNote">Note</label><textarea class="input area" id="smNote" rows="3" maxlength="4000" placeholder="Add a note (optional)">${esc(m.note)}</textarea></div>
+      <p class="sheet-hint">Logged ${esc(fmtWDMY.format(at))}, ${esc(fmtTime.format(at))}</p>
+      <button type="button" class="danger-btn" data-sheet="delete">Delete check-in</button>`;
+    openSheet({
+      title: 'Check-in',
+      body,
+      onOpen: () => {
+        $('#smFaces').addEventListener('click', (x) => { const b = x.target.closest('[data-sheet-level]'); if (!b) return; level = Number(b.dataset.sheetLevel); $('#smFaces').innerHTML = faces(); });
+        $('#smTags').addEventListener('click', (x) => { const b = x.target.closest('[data-sheet-tag]'); if (!b) return; const t = b.dataset.sheetTag; if (tags.has(t)) tags.delete(t); else tags.add(t); b.setAttribute('aria-pressed', String(tags.has(t))); });
+        bindDelete(() => deleteWithUndo('moods', m.id, 'Check-in'));
+      },
+      onSave: () => {
+        if (!put('moods', { ...m, level, tags: Array.from(tags), note: val('smNote').trim(), example: false })) return false;
+        toast('Check-in saved');
+        return true;
+      },
+    });
+  }
+
+  /* ---------- toast ---------- */
+  let toastTimer = null;
+  function toast(msg, opts = {}) {
+    const el = $('#toast');
+    el.innerHTML = `<span class="toast-msg"></span>${opts.action ? `<button type="button" class="toast-act">${esc(opts.action)}</button>` : ''}`;
+    el.querySelector('.toast-msg').textContent = msg;
+    if (opts.action) el.querySelector('.toast-act').addEventListener('click', () => { hideToast(); opts.onAction(); });
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, opts.action ? 5200 : 2200);
+  }
+  function hideToast() { $('#toast').classList.remove('show'); }
+
+  /* ---------- events ---------- */
+  let suppressClick = false;
+  function onClick(e) {
+    if (sheet.contains(e.target)) return;
+    const el = e.target.closest('[data-nav],[data-date],[data-edit-event],[data-toggle-task],[data-edit-task],[data-edit-goal],[data-goal-step],[data-edit-mood],[data-level],[data-tag],[data-week-day],[data-act]');
+    if (!el) return;
+    const d = el.dataset;
+    let item;
+    if (d.nav) return setView(d.nav);
+    if (d.date) { if (!suppressClick) selectDate(d.date); return; }
+    if (d.editEvent) { if ((item = state.data.events.get(d.editEvent))) openEventSheet(item); return; }
+    if (d.toggleTask) return toggleTask(d.toggleTask, el);
+    if (d.editTask) { if ((item = state.data.tasks.get(d.editTask))) openTaskSheet(item); return; }
+    if (d.editGoal) { if ((item = state.data.goals.get(d.editGoal))) openGoalSheet(item); return; }
+    if (d.goalStep) return tickGoalStep(d.goalStep, el);
+    if (d.editMood) { if ((item = state.data.moods.get(d.editMood))) openMoodSheet(item); return; }
+    if (d.level) { state.checkin.level = Number(d.level); return renderCheckin(); }
+    if (d.tag) { const s = state.checkin.tags; if (s.has(d.tag)) s.delete(d.tag); else s.add(d.tag); return renderCheckin(); }
+    if (d.weekDay) { state.weekFocus = d.weekDay; return renderWeekReadout(); }
+    switch (d.act) {
+      case 'add-event': return openEventSheet(null, state.selDate);
+      case 'add-goal': return openGoalSheet(null);
+      case 'toggle-done': state.showDone = !state.showDone; return renderTodo();
+      case 'toggle-achieved': state.showAchieved = !state.showAchieved; return renderGoals();
+      case 'clear-done': return clearCompleted();
+      case 'more-moods': state.moodLimit += 30; return renderMoodList();
+      case 'remove-examples': return removeExamples();
+      case 'logout': return firebase.auth().signOut();
+      default: return undefined;
+    }
+  }
+
+  function bind() {
+    document.addEventListener('click', onClick);
+    $('#calPrev').addEventListener('click', () => shiftMonth(-1));
+    $('#calNext').addEventListener('click', () => shiftMonth(1));
+    $('#calToday').addEventListener('click', () => selectDate(today()));
+    $('#calAdd').addEventListener('click', () => openEventSheet(null, state.selDate));
+    $('#goalAdd').addEventListener('click', () => openGoalSheet(null));
+
+    const grid = $('#calGrid');
+    let sx = 0, sy = 0, st = 0;
+    grid.addEventListener('touchstart', (e) => { const p = e.touches[0]; sx = p.clientX; sy = p.clientY; st = Date.now(); }, { passive: true });
+    grid.addEventListener('touchend', (e) => {
+      const p = e.changedTouches[0], dx = p.clientX - sx, dy = p.clientY - sy;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - st < 700) {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 350);
+        shiftMonth(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+    grid.addEventListener('dblclick', (e) => { const c = e.target.closest('[data-date]'); if (c) openEventSheet(null, c.dataset.date); });
+
+    const input = $('#taskInput');
+    $('#taskForm').addEventListener('submit', (e) => { e.preventDefault(); addQuickTask(); });
+    input.addEventListener('focus', () => { $('#taskChips').hidden = false; });
+    input.addEventListener('input', () => { $('#taskSubmit').hidden = !input.value.trim(); });
+    $('#qa').addEventListener('focusout', () => setTimeout(maybeHideChips, 180));
+    $$('#taskChips [data-due]').forEach((b) => {
+      b.addEventListener('pointerdown', (e) => e.preventDefault());
+      b.addEventListener('click', () => { setQaDue(b.dataset.due); input.focus(); });
+    });
+    const dateIn = $('#taskDate');
+    dateIn.addEventListener('click', () => { try { dateIn.showPicker(); } catch (e) { /* the native control opens itself */ } });
+    dateIn.addEventListener('change', () => { if (isYmd(dateIn.value)) setQaDue(dateIn.value); });
+
+    $('#checkinSave').addEventListener('click', saveCheckin);
+    $('#checkinCancel').addEventListener('click', resetCheckin);
+    const strip = $('#weekStrip');
+    strip.addEventListener('pointerover', (e) => { if (e.pointerType !== 'mouse') return; const b = e.target.closest('[data-week-day]'); if (b && state.weekFocus !== b.dataset.weekDay) { state.weekFocus = b.dataset.weekDay; renderWeekReadout(); } });
+    strip.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'mouse') return; state.weekFocus = null; renderWeekReadout(); });
+    strip.addEventListener('focusin', (e) => { const b = e.target.closest('[data-week-day]'); if (b) { state.weekFocus = b.dataset.weekDay; renderWeekReadout(); } });
+    strip.addEventListener('focusout', () => { state.weekFocus = null; renderWeekReadout(); });
+
+    document.addEventListener('keydown', (e) => {
+      if (sheet.open || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (e.key >= '1' && e.key <= '4') { setView(VIEWS[Number(e.key) - 1]); return; }
+      if (e.key === 'n') {
+        e.preventDefault();
+        if (state.view === 'calendar') openEventSheet(null, state.selDate);
+        else if (state.view === 'todo') input.focus();
+        else if (state.view === 'goals') openGoalSheet(null);
+      }
+    });
+
+    let lastDay = today();
+    const rollover = () => {
+      const t = today();
+      if (t === lastDay) return;
+      if (state.selDate === lastDay) { state.selDate = t; state.calMonth = monthStart(t); }
+      lastDay = t;
+      setStaticDates();
+      renderAll();
+      if (desktopApi) desktopApi.app.dock.setIcon(drawAppIcon()).catch(() => {});
+    };
+    setInterval(rollover, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) rollover(); });
+  }
+
+  function setStaticDates() {
+    const now = new Date();
+    $('#brandDate').textContent = String(now.getDate());
+    $('#authDate').textContent = String(now.getDate());
+    $$('.cal-icon-date').forEach((n) => { n.textContent = String(now.getDate()); });
+    $('#calSub').textContent = fmtLong.format(now);
+  }
+  function buildStatic() {
+    let wd = '';
+    for (let i = 0; i < 7; i++) wd += `<span>${esc(fmtWdShort.format(new Date(2023, 0, 1 + ((WEEK_START + i) % 7))))}</span>`;
+    $('#calWeekdays').innerHTML = wd;
+    $('#faces').innerHTML = [1, 2, 3, 4, 5].map((l) => `<button type="button" class="face-btn" data-level="${l}" aria-pressed="false" style="--mc:var(--mood-${l})">${faceSvg(l, false)}<span>${MOODS[l]}</span></button>`).join('');
+    $('#tagPicker').innerHTML = FEELINGS.map((f) => `<button type="button" class="tag" data-tag="${esc(f)}" aria-pressed="false">${esc(f)}</button>`).join('');
+    setStaticDates();
+  }
+
+  buildStatic();
+  bind();
+  $$('.view').forEach((s) => { s.hidden = s.dataset.view !== state.view; });
+  $('#mainInner').classList.toggle('wide', state.view === 'calendar');
+  renderAll();
+  connect();
+})();
+</script>
+</body>
+</html>
